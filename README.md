@@ -44,6 +44,9 @@ Put them in a file named `.env`, next to `docker-compose.yml`, then run
 | `LUS_DESK_PORT`    | Port inside the container                                                                            | `8080`  |
 | `LUS_DESK_DATA`    | Folder of `desk.json` inside the container                                                           | `/data` |
 
+If the password contains `$`, write it between single quotes:
+`LUS_DESK_PASSWORD='casa$sole'`.
+
 Add the keys of your services to the same file, with any name you like.
 `desk.json` holds that name, never the key:
 
