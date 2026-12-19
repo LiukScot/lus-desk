@@ -5,15 +5,21 @@ use std::time::Duration;
 use tracing_subscriber::EnvFilter;
 
 mod api;
+mod auth;
+mod bookmark;
 mod desk;
 mod docker;
 mod history;
 mod live;
 mod services;
+mod store;
 
+use api::App;
+use auth::Auth;
 use history::Glances;
 use live::Live;
 use services::Services;
+use store::Store;
 
 const SERVICE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -27,7 +33,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    let data = PathBuf::from(env("LUS_DESK_DATA").unwrap_or_else(|| "/data".into()));
+    let store = Store::new(PathBuf::from(
+        env("LUS_DESK_DATA").unwrap_or_else(|| "/data".into()),
+    ));
     let port: u16 = env("LUS_DESK_PORT")
         .unwrap_or_else(|| "8080".into())
         .parse()
@@ -35,7 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let hosts = env("LUS_DESK_HOSTS").unwrap_or_default();
     let hosts = hosts.split(',').map(|host| host.trim().to_string());
 
-    let desk = desk::load(&data.join("desk.json"))?;
+    let desk = desk::load(&store.file())?;
     // A service that answers with a redirect would get the key sent elsewhere.
     let http = reqwest::Client::builder()
         .timeout(SERVICE_TIMEOUT)
@@ -45,7 +53,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let services = Services::new(http.clone(), env);
     let live = Live::new(desk, services, http, env("LUS_DESK_DOCKER"));
     live.start(glances);
-    let app = api::router(live, hosts.filter(|host| !host.is_empty()).collect());
+    let app = App::new(live, Auth::new(env("LUS_DESK_PASSWORD")), store)?;
+    let app = api::router(app, hosts.filter(|host| !host.is_empty()).collect());
 
     let address = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(address).await?;

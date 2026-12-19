@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Desk } from '../lib/api';
   import { t } from '../lib/i18n';
+  import { closeOutside } from '../lib/outside';
   import Logo from './Logo.svelte';
 
   let { desk }: { desk: Desk } = $props();
@@ -50,7 +51,7 @@
 
 <svelte:window onkeydown={type} />
 
-<dialog bind:this={dialog} class="search" aria-label={t('search')} onclick={(e) => e.target === dialog && dialog.close()}>
+<dialog bind:this={dialog} class="search" aria-label={t('search')} {@attach closeOutside}>
   <form onsubmit={open}>
     <!-- svelte-ignore a11y_autofocus -->
     <input

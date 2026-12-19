@@ -30,8 +30,8 @@
   }
 
   const lines = $derived([
-    { label: t('received'), values: history.series[`received:${name}`] ?? [] },
-    { label: t('sent'), values: history.series[`sent:${name}`] ?? [] }
+    { label: t('received'), sign: '↓', values: history.series[`received:${name}`] ?? [] },
+    { label: t('sent'), sign: '↑', values: history.series[`sent:${name}`] ?? [] }
   ]);
 </script>
 

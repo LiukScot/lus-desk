@@ -18,7 +18,7 @@ export function add(history: History, { time, values }: Sample): History {
 
 /** Keeps the numbers up to date while the page is in front. */
 export class Live {
-  state = $state.raw<State>({ readings: {}, containers: {} });
+  state = $state.raw<State>({ revision: '', readings: {}, containers: {} });
   history = $state.raw<History>({ times: [], series: {} });
   offline = $state(false);
 

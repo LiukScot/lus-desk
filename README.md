@@ -3,8 +3,9 @@
 The entry page of a home server: links, figures from its services, container
 states, temperatures and network traffic. One small program, no database.
 
-The page is read-only for now: you arrange it in `desk.json`. Editing from the
-page comes next ([PRODUCT.md](PRODUCT.md)).
+Arrange it from the page: press the pencil, enter the password, then drag blocks
+and groups. Service, temperature and network widgets are still added in
+`desk.json` ([PRODUCT.md](PRODUCT.md)).
 
 ## Start
 
@@ -20,6 +21,11 @@ docker compose up -d --build
 Open <http://localhost:8080>. The example shows one link and two charts. The
 charts stay empty until you connect [Glances](#settings).
 
+To edit from the page, set `LUS_DESK_PASSWORD` in [Settings](#settings).
+
+The program saves in `data` as user `1000:1000`. If `id -u` and `id -g` print
+other numbers, put yours in `.env`, for example `LUS_DESK_USER=1001:1001`.
+
 Edit `data/desk.json`, then run `docker compose restart`. If the file has a
 mistake the program does not start, and `docker compose logs` says where it is.
 
@@ -33,6 +39,8 @@ Put them in a file named `.env`, next to `docker-compose.yml`, then run
 | `LUS_DESK_HOSTS`   | Addresses the page is opened from, separated by commas, port included: `server.lan:8080`. `localhost` always works | none    |
 | `LUS_DESK_GLANCES` | Address of [Glances](https://nicolargo.github.io/glances/) 5, for temperatures and network           | none    |
 | `LUS_DESK_DOCKER`  | Address of a read-only Docker socket proxy, for the container states                                 | none    |
+| `LUS_DESK_PASSWORD` | Password that unlocks editing. Without it editing is off | none |
+| `LUS_DESK_USER` | User and group that own `data`, read by `docker-compose.yml` | `1000:1000` |
 | `LUS_DESK_PORT`    | Port inside the container                                                                            | `8080`  |
 | `LUS_DESK_DATA`    | Folder of `desk.json` inside the container                                                           | `/data` |
 
@@ -43,8 +51,8 @@ Add the keys of your services to the same file, with any name you like.
 IMMICH_KEY=...
 ```
 
-There is no login. Anyone who can reach the port can see the page: keep it on
-your own network or VPN.
+Viewing needs no password. Anyone who can reach the port can see the page: keep
+it on your own network or VPN.
 
 ## desk.json
 

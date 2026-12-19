@@ -1,6 +1,7 @@
 //! `desk.json`: the pages, their groups and the blocks inside them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -161,6 +162,40 @@ pub enum NetworkUnit {
     Bits,
 }
 
+/// What the page sends to be saved. It never received the widgets' addresses
+/// and key names, so it sends blocks without them.
+#[derive(Debug, Deserialize)]
+pub struct Arrangement {
+    pub pages: Vec<ArrangedPage>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ArrangedPage {
+    id: String,
+    name: String,
+    groups: Vec<ArrangedGroup>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ArrangedGroup {
+    id: String,
+    name: String,
+    desktop: Area,
+    phone: Area,
+    blocks: Vec<ArrangedBlock>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ArrangedBlock {
+    id: String,
+    name: String,
+    desktop: Area,
+    phone: Area,
+    link: Option<Url>,
+    icon: Option<Url>,
+    icon_light: Option<Url>,
+}
+
 impl Widget {
     /// The addresses a visitor's browser gets no copy of.
     fn url(&self) -> Option<&Url> {
@@ -197,6 +232,54 @@ impl Desk {
 
     pub fn parse(text: &str) -> Result<Self, String> {
         let desk: Desk = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        desk.check()?;
+        Ok(desk)
+    }
+
+    /// Changes with the content, so a page can tell whether the desk it shows
+    /// is still the saved one.
+    pub fn revision(&self) -> String {
+        let mut hasher = DefaultHasher::new();
+        serde_json::to_string(self)
+            .expect("a desk is always JSON")
+            .hash(&mut hasher);
+        format!("{:016x}", hasher.finish())
+    }
+
+    /// The new desk: the arrangement, with the widget and the container each
+    /// block already had. A block with a new id is a bookmark.
+    pub fn arranged(&self, new: Arrangement) -> Result<Desk, String> {
+        let old: HashMap<&str, &Block> = self.blocks().map(|b| (b.id.as_str(), b)).collect();
+        let block = |new: ArrangedBlock| {
+            let old = old.get(new.id.as_str());
+            Block {
+                container: old.and_then(|old| old.container.clone()),
+                widget: old.and_then(|old| old.widget.clone()),
+                id: new.id,
+                name: new.name,
+                desktop: new.desktop,
+                phone: new.phone,
+                link: new.link,
+                icon: new.icon,
+                icon_light: new.icon_light,
+            }
+        };
+        let group = |new: ArrangedGroup| Group {
+            id: new.id,
+            name: new.name,
+            desktop: new.desktop,
+            phone: new.phone,
+            blocks: new.blocks.into_iter().map(block).collect(),
+        };
+        let pages = new.pages.into_iter().map(|new| Page {
+            id: new.id,
+            name: new.name,
+            groups: new.groups.into_iter().map(group).collect(),
+        });
+        let desk = Desk {
+            version: VERSION,
+            pages: pages.collect(),
+        };
         desk.check()?;
         Ok(desk)
     }
@@ -342,6 +425,35 @@ mod tests {
         assert!(problem(desk(block(script))).contains("http"));
         let file = json!({"widget": {"type": "scrutiny", "url": "file:///etc/passwd"}});
         assert!(problem(desk(block(file))).contains("http"));
+    }
+
+    #[test]
+    fn an_arrangement_keeps_the_widgets_the_page_never_saw() {
+        let widget = json!({"type": "immich", "url": "http://immich:2283/", "key": "IMMICH_KEY"});
+        let full = desk(block(json!({"widget": widget, "container": "immich"})));
+        let old = Desk::parse(&full.to_string()).expect("valid");
+        let mut sent = desk(block(
+            json!({"name": "Foto", "container": true, "widget": {"type": "immich"}}),
+        ));
+        let mut added = block(json!({"id": "nuovo"}));
+        added["desktop"]["x"] = json!(1);
+        let blocks = &mut sent["pages"][0]["groups"][0]["blocks"];
+        blocks.as_array_mut().expect("blocks").push(added);
+
+        let new = serde_json::from_value(sent.clone()).expect("arrangement");
+        let new = old.arranged(new).expect("new desk");
+        let blocks: Vec<&Block> = new.blocks().collect();
+        assert_eq!(blocks[0].name, "Foto");
+        assert_eq!(blocks[0].container.as_deref(), Some("immich"));
+        assert_eq!(json!(blocks[0].widget), widget);
+        assert!(blocks[1].widget.is_none() && blocks[1].container.is_none());
+        assert_ne!(old.revision(), new.revision());
+        let same = Desk::parse(&full.to_string()).expect("valid");
+        assert_eq!(old.revision(), same.revision());
+
+        sent["pages"][0]["groups"][0]["desktop"]["w"] = json!(13);
+        let wide = serde_json::from_value(sent).expect("arrangement");
+        assert!(old.arranged(wide).expect_err("refused").contains("columns"));
     }
 
     #[test]

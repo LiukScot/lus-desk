@@ -70,6 +70,11 @@ struct Interface {
     bytes_sent_cumul: Option<f64>,
 }
 
+#[derive(Deserialize)]
+struct System {
+    hostname: String,
+}
+
 pub struct Glances {
     http: reqwest::Client,
     address: String,
@@ -86,10 +91,19 @@ impl Glances {
         }
     }
 
-    async fn list<T: serde::de::DeserializeOwned>(&self, plugin: &str) -> reqwest::Result<Vec<T>> {
+    async fn get<T: serde::de::DeserializeOwned>(&self, plugin: &str) -> reqwest::Result<T> {
         let url = format!("{}/api/5/{plugin}", self.address);
         let answer = self.http.get(url).send().await?.error_for_status()?;
-        Ok(answer.json::<Wrapped<T>>().await?.data)
+        answer.json().await
+    }
+
+    async fn list<T: serde::de::DeserializeOwned>(&self, plugin: &str) -> reqwest::Result<Vec<T>> {
+        Ok(self.get::<Wrapped<T>>(plugin).await?.data)
+    }
+
+    /// The name of the computer Glances runs on.
+    pub async fn hostname(&self) -> reqwest::Result<String> {
+        Ok(self.get::<System>("system").await?.hostname)
     }
 
     pub async fn read(&mut self) -> reqwest::Result<Sample> {
