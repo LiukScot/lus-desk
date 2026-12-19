@@ -1,0 +1,72 @@
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use tracing_subscriber::EnvFilter;
+
+mod api;
+mod desk;
+mod docker;
+mod history;
+mod live;
+mod services;
+
+use history::Glances;
+use live::Live;
+use services::Services;
+
+const SERVICE_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+
+    let data = PathBuf::from(env("LUS_DESK_DATA").unwrap_or_else(|| "/data".into()));
+    let port: u16 = env("LUS_DESK_PORT")
+        .unwrap_or_else(|| "8080".into())
+        .parse()
+        .map_err(|_| "LUS_DESK_PORT must be a port number, like 8080")?;
+    let hosts = env("LUS_DESK_HOSTS").unwrap_or_default();
+    let hosts = hosts.split(',').map(|host| host.trim().to_string());
+
+    let desk = desk::load(&data.join("desk.json"))?;
+    // A service that answers with a redirect would get the key sent elsewhere.
+    let http = reqwest::Client::builder()
+        .timeout(SERVICE_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let glances = env("LUS_DESK_GLANCES").map(|url| Glances::new(http.clone(), &url));
+    let services = Services::new(http.clone(), env);
+    let live = Live::new(desk, services, http, env("LUS_DESK_DOCKER"));
+    live.start(glances);
+    let app = api::router(live, hosts.filter(|host| !host.is_empty()).collect());
+
+    let address = SocketAddr::from(([0, 0, 0, 0], port));
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    tracing::info!(%address, "Lu's Desk is listening");
+    // An open page never closes its stream of updates, so there is no waiting
+    // for the visitors to leave.
+    tokio::select! {
+        result = axum::serve(listener, app) => result?,
+        () = stop_signal() => {}
+    }
+    Ok(())
+}
+
+async fn stop_signal() {
+    use tokio::signal::unix::{signal, SignalKind};
+    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
+        tracing::error!("[developer] Cannot listen for the stop signal");
+        return std::future::pending().await;
+    };
+    tokio::select! {
+        _ = terminate.recv() => {}
+        _ = tokio::signal::ctrl_c() => {}
+    }
+}

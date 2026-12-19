@@ -1,0 +1,397 @@
+//! Reads the numbers each widget shows from its service.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use reqwest::{Client, RequestBuilder, StatusCode};
+use serde::Serialize;
+use serde_json::{json, Value};
+use url::Url;
+
+use crate::desk::{Format, KeyName, Widget};
+
+/// A number and its name. The page translates the names it knows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Figure {
+    pub label: String,
+    pub value: Value,
+    pub format: Format,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "problem", content = "detail", rename_all = "kebab-case")]
+pub enum Problem {
+    /// The name of the key that is not set.
+    MissingKey(String),
+    /// The service does not accept the key.
+    Refused,
+    Unreachable,
+    /// The service answered something else than expected.
+    Unexpected(String),
+}
+
+type Figures = Result<Vec<Figure>, Problem>;
+
+pub struct Services {
+    http: Client,
+    key: fn(&str) -> Option<String>,
+    /// Beszel and Pi-hole give a token at login, and Pi-hole only a few at a
+    /// time, so it is used until it expires.
+    tokens: Mutex<HashMap<String, String>>,
+}
+
+fn figure(label: &str, value: impl Into<Value>, format: Format) -> Figure {
+    Figure {
+        label: label.into(),
+        value: value.into(),
+        format,
+    }
+}
+
+fn address(base: &Url, path: &str) -> String {
+    format!("{}{path}", base.as_str().trim_end_matches('/'))
+}
+
+fn at<'a>(answer: &'a Value, pointer: &str) -> Result<&'a Value, Problem> {
+    answer
+        .pointer(pointer)
+        .ok_or_else(|| Problem::Unexpected(format!("no {pointer}")))
+}
+
+fn number(answer: &Value, pointer: &str) -> Result<f64, Problem> {
+    at(answer, pointer)?
+        .as_f64()
+        .ok_or_else(|| Problem::Unexpected(format!("{pointer} is not a number")))
+}
+
+async fn fetch(request: RequestBuilder) -> Result<Value, Problem> {
+    let answer = request.send().await.map_err(|error| {
+        tracing::debug!(%error, "[developer] A service did not answer");
+        Problem::Unreachable
+    })?;
+    match answer.status() {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Problem::Refused),
+        status if !status.is_success() => Err(Problem::Unexpected(status.to_string())),
+        _ => answer
+            .json()
+            .await
+            .map_err(|_| Problem::Unexpected("the answer is not JSON".into())),
+    }
+}
+
+impl Services {
+    pub fn new(http: Client, key: fn(&str) -> Option<String>) -> Self {
+        Services {
+            http,
+            key,
+            tokens: Mutex::default(),
+        }
+    }
+
+    fn key(&self, name: &KeyName) -> Result<String, Problem> {
+        (self.key)(&name.0)
+            .filter(|key| !key.is_empty())
+            .ok_or_else(|| Problem::MissingKey(name.0.clone()))
+    }
+
+    fn token(&self, login: &str) -> Option<String> {
+        self.tokens.lock().expect("tokens").get(login).cloned()
+    }
+
+    /// Calls `request` with the saved token, and logs in again when there is
+    /// none or it is refused.
+    async fn with_login(
+        &self,
+        login: String,
+        credentials: Value,
+        token_at: &str,
+        request: impl Fn(&str) -> RequestBuilder,
+    ) -> Result<Value, Problem> {
+        if let Some(token) = self.token(&login) {
+            match fetch(request(&token)).await {
+                Err(Problem::Refused) => {}
+                result => return result,
+            }
+        }
+        let answer = match fetch(self.http.post(&login).json(&credentials)).await {
+            // PocketBase, under Beszel, says this for a wrong password.
+            Err(Problem::Unexpected(status)) if status.starts_with("400") => {
+                return Err(Problem::Refused)
+            }
+            answer => answer?,
+        };
+        let token = at(&answer, token_at)?.as_str().ok_or(Problem::Refused)?;
+        self.tokens
+            .lock()
+            .expect("tokens")
+            .insert(login, token.to_string());
+        fetch(request(token)).await
+    }
+
+    /// `None` for the widgets fed by Glances.
+    pub async fn read(&self, widget: &Widget) -> Option<Figures> {
+        Some(match widget {
+            Widget::Beszel {
+                url,
+                user,
+                password,
+                system,
+            } => self.beszel(url, user, password, system).await,
+            Widget::Arcane {
+                url,
+                key,
+                environment,
+            } => self.arcane(url, key, environment).await,
+            Widget::UptimeKuma { url, status_page } => self.uptime_kuma(url, status_page).await,
+            Widget::Scrutiny { url } => self.scrutiny(url).await,
+            Widget::PiHole { url, password } => self.pi_hole(url, password).await,
+            Widget::Speedtest { url, key } => self.speedtest(url, key).await,
+            Widget::Immich { url, key } => self.immich(url, key).await,
+            Widget::Nextcloud { url, key } => self.nextcloud(url, key).await,
+            Widget::HomeAssistant { url, key } => self.home_assistant(url, key).await,
+            Widget::Json { url, fields } => {
+                fetch(self.http.get(url.clone())).await.and_then(|answer| {
+                    fields
+                        .iter()
+                        .map(|field| {
+                            let value = at(&answer, &field.pointer)?.clone();
+                            Ok(figure(&field.label, value, field.format))
+                        })
+                        .collect()
+                })
+            }
+            Widget::Temperature { .. } | Widget::Network { .. } => return None,
+        })
+    }
+
+    async fn beszel(&self, url: &Url, user: &KeyName, password: &KeyName, system: &str) -> Figures {
+        let credentials = json!({"identity": self.key(user)?, "password": self.key(password)?});
+        let login = address(url, "/api/collections/_superusers/auth-with-password");
+        let list = address(url, "/api/collections/systems/records?perPage=500");
+        let answer = self
+            .with_login(login.clone(), credentials, "/token", |token| {
+                self.http.get(&list).bearer_auth(token)
+            })
+            .await?;
+        let systems = at(&answer, "/items")?.as_array().cloned();
+        let systems = systems.unwrap_or_default();
+        if systems.is_empty() {
+            // Beszel answers with an empty list when the token has expired.
+            self.tokens.lock().expect("tokens").remove(&login);
+        }
+        let found = systems
+            .iter()
+            .find(|item| item["name"] == system)
+            .ok_or_else(|| Problem::Unexpected(format!("no system is called {system}")))?;
+        Ok(vec![
+            figure("status", at(found, "/status")?.clone(), Format::Text),
+            figure("cpu", number(found, "/info/cpu")?, Format::Percent),
+            figure("memory", number(found, "/info/mp")?, Format::Percent),
+            figure("disk", number(found, "/info/dp")?, Format::Percent),
+        ])
+    }
+
+    async fn arcane(&self, url: &Url, key: &KeyName, environment: &str) -> Figures {
+        let key = self.key(key)?;
+        let get = |path: &str| {
+            let url = address(url, &format!("/api/agents/{environment}/{path}"));
+            fetch(self.http.get(url).header("X-API-Key", &key))
+        };
+        let (containers, updates) =
+            tokio::try_join!(get("containers/counts"), get("images/updates/summary"))?;
+        Ok(vec![
+            figure(
+                "running",
+                number(&containers, "/data/runningContainers")?,
+                Format::Number,
+            ),
+            figure(
+                "stopped",
+                number(&containers, "/data/stoppedContainers")?,
+                Format::Number,
+            ),
+            figure(
+                "updates",
+                number(&updates, "/data/imagesWithUpdates")?,
+                Format::Number,
+            ),
+        ])
+    }
+
+    async fn uptime_kuma(&self, url: &Url, page: &str) -> Figures {
+        let path = format!("/api/status-page/heartbeat/{page}");
+        let answer = fetch(self.http.get(address(url, &path))).await?;
+        let beats = at(&answer, "/heartbeatList")?.as_object();
+        let last = beats.into_iter().flatten().filter_map(|(_, beats)| {
+            beats
+                .as_array()
+                .and_then(|beats| beats.last())
+                .and_then(|beat| beat["status"].as_u64())
+        });
+        // 0 down, 1 up, 2 being tried again, 3 in maintenance.
+        let (mut up, mut down) = (0, 0);
+        for status in last {
+            match status {
+                0 => down += 1,
+                1 => up += 1,
+                _ => {}
+            }
+        }
+        let uptimes: Vec<f64> = at(&answer, "/uptimeList")?
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, uptime)| uptime.as_f64())
+            .collect();
+        let mut figures = vec![
+            figure("up", up, Format::Number),
+            figure("down", down, Format::Number),
+        ];
+        if !uptimes.is_empty() {
+            let average = uptimes.iter().sum::<f64>() / uptimes.len() as f64;
+            figures.push(figure("uptime", average * 100.0, Format::Percent));
+        }
+        Ok(figures)
+    }
+
+    async fn scrutiny(&self, url: &Url) -> Figures {
+        let (summary, settings) = tokio::try_join!(
+            fetch(self.http.get(address(url, "/api/summary"))),
+            fetch(self.http.get(address(url, "/api/settings")))
+        )?;
+        // Which checks count, SMART (1), Scrutiny's own (2) or both (3): the
+        // same bits say which ones a disk has failed.
+        let counted = number(&settings, "/settings/metrics/status_threshold")? as u64;
+        let disks = at(&summary, "/data/summary")?.as_object();
+        let (mut passed, mut failed, mut unknown) = (0, 0, 0);
+        for (_, disk) in disks.into_iter().flatten() {
+            if disk["device"]["archived"] == true {
+                continue;
+            }
+            if disk["smart"].is_null() {
+                unknown += 1;
+            } else if disk["device"]["device_status"].as_u64().unwrap_or(0) & counted == 0 {
+                passed += 1;
+            } else {
+                failed += 1;
+            }
+        }
+        Ok(vec![
+            figure("passed", passed, Format::Number),
+            figure("failed", failed, Format::Number),
+            figure("unknown", unknown, Format::Number),
+        ])
+    }
+
+    async fn pi_hole(&self, url: &Url, password: &KeyName) -> Figures {
+        let credentials = json!({"password": self.key(password)?});
+        let summary = address(url, "/api/stats/summary");
+        let answer = self
+            .with_login(
+                address(url, "/api/auth"),
+                credentials,
+                "/session/sid",
+                |sid| self.http.get(&summary).header("X-FTL-SID", sid),
+            )
+            .await?;
+        Ok(vec![
+            figure(
+                "queries",
+                number(&answer, "/queries/total")?,
+                Format::Number,
+            ),
+            figure(
+                "blocked",
+                number(&answer, "/queries/percent_blocked")?,
+                Format::Percent,
+            ),
+            figure(
+                "blocklist",
+                number(&answer, "/gravity/domains_being_blocked")?,
+                Format::Number,
+            ),
+        ])
+    }
+
+    async fn speedtest(&self, url: &Url, key: &KeyName) -> Figures {
+        let latest = address(url, "/api/v1/results/latest");
+        let request = self.http.get(latest).bearer_auth(self.key(key)?);
+        let answer = fetch(request.header("Accept", "application/json")).await?;
+        Ok(vec![
+            figure(
+                "download",
+                number(&answer, "/data/download_bits")?,
+                Format::BitRate,
+            ),
+            figure(
+                "upload",
+                number(&answer, "/data/upload_bits")?,
+                Format::BitRate,
+            ),
+            figure("ping", number(&answer, "/data/ping")?, Format::Milliseconds),
+        ])
+    }
+
+    async fn immich(&self, url: &Url, key: &KeyName) -> Figures {
+        let request = self.http.get(address(url, "/api/server/statistics"));
+        let answer = fetch(request.header("x-api-key", self.key(key)?)).await?;
+        Ok(vec![
+            figure("photos", number(&answer, "/photos")?, Format::Number),
+            figure("videos", number(&answer, "/videos")?, Format::Number),
+            figure("storage", number(&answer, "/usage")?, Format::Bytes),
+        ])
+    }
+
+    async fn nextcloud(&self, url: &Url, key: &KeyName) -> Figures {
+        let path = "/ocs/v2.php/apps/serverinfo/api/v1/info?format=json";
+        let request = self.http.get(address(url, path));
+        let answer = fetch(request.header("NC-Token", self.key(key)?)).await?;
+        let data = at(&answer, "/ocs/data")?;
+        Ok(vec![
+            figure(
+                "free-space",
+                number(data, "/nextcloud/system/freespace")?,
+                Format::Bytes,
+            ),
+            figure(
+                "active-users",
+                number(data, "/activeUsers/last24hours")?,
+                Format::Number,
+            ),
+            figure(
+                "files",
+                number(data, "/nextcloud/storage/num_files")?,
+                Format::Number,
+            ),
+        ])
+    }
+
+    async fn home_assistant(&self, url: &Url, key: &KeyName) -> Figures {
+        const TEMPLATE: &str = "{% set ns = namespace(out={}) %}\
+            {% for d, on in [('person', 'home'), ('light', 'on'), ('switch', 'on')] %}\
+            {% set ns.out = dict(ns.out, **{d: [states[d] | selectattr('state', 'eq', on) | list | count, states[d] | list | count]}) %}\
+            {% endfor %}{{ ns.out | to_json }}";
+        let request = self.http.post(address(url, "/api/template"));
+        let answer = fetch(
+            request
+                .bearer_auth(self.key(key)?)
+                .json(&json!({"template": TEMPLATE})),
+        )
+        .await?;
+        [
+            ("people-home", "person"),
+            ("lights-on", "light"),
+            ("switches-on", "switch"),
+        ]
+        .into_iter()
+        .map(|(label, domain)| {
+            let on = number(&answer, &format!("/{domain}/0"))?;
+            let all = number(&answer, &format!("/{domain}/1"))?;
+            Ok(figure(label, format!("{on} / {all}"), Format::Text))
+        })
+        .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

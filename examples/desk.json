@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "home",
+      "name": "Home",
+      "groups": [
+        {
+          "id": "server",
+          "name": "Server",
+          "desktop": {
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 10
+          },
+          "phone": {
+            "x": 0,
+            "y": 0,
+            "w": 4,
+            "h": 18
+          },
+          "blocks": [
+            {
+              "id": "temperatures",
+              "name": "Temperatures",
+              "desktop": {
+                "x": 0,
+                "y": 0,
+                "w": 4,
+                "h": 2
+              },
+              "phone": {
+                "x": 0,
+                "y": 0,
+                "w": 4,
+                "h": 2
+              },
+              "widget": {
+                "type": "temperature",
+                "sensors": [
+                  "Tctl"
+                ]
+              }
+            },
+            {
+              "id": "network",
+              "name": "Network",
+              "desktop": {
+                "x": 4,
+                "y": 0,
+                "w": 4,
+                "h": 2
+              },
+              "phone": {
+                "x": 0,
+                "y": 2,
+                "w": 4,
+                "h": 2
+              },
+              "widget": {
+                "type": "network",
+                "interface": "eth0"
+              }
+            }
+          ]
+        },
+        {
+          "id": "links",
+          "name": "Links",
+          "desktop": {
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 10
+          },
+          "phone": {
+            "x": 0,
+            "y": 18,
+            "w": 4,
+            "h": 10
+          },
+          "blocks": [
+            {
+              "id": "github",
+              "name": "GitHub",
+              "link": "https://github.com/",
+              "desktop": {
+                "x": 0,
+                "y": 0,
+                "w": 2,
+                "h": 2
+              },
+              "phone": {
+                "x": 0,
+                "y": 0,
+                "w": 2,
+                "h": 2
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+# A trial on this computer: http://localhost:8080
+services:
+  lus-desk:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data
+    env_file:
+      - path: .env
+        required: false
