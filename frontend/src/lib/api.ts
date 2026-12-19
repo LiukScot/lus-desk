@@ -1,3 +1,5 @@
+import { recall, remember } from './storage';
+
 /** What the server answers; `server/src/desk.rs` describes the fields. */
 
 export interface Area {
@@ -78,10 +80,17 @@ export interface History {
   series: Record<string, (number | null)[]>;
 }
 
+const SESSION = 'session';
+/** Other ports cannot read it, while they would receive a cookie. */
+function session(): Record<string, string> {
+  const session = recall(SESSION);
+  return session ? { 'X-Lus-Desk-Session': session } : {};
+}
+
 export class SignedOut extends Error {}
 
 async function get<T>(path: string): Promise<T> {
-  const response = await fetch(path);
+  const response = await fetch(path, { headers: session() });
   if (response.status === 401) throw new SignedOut(path);
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return response.json() as Promise<T>;
@@ -91,17 +100,21 @@ export const getDesk = () => get<Desk>('/api/desk');
 export const getHistory = () => get<History>('/api/history');
 
 function send(method: string, path: string, body: object): Promise<Response> {
-  const headers = { 'Content-Type': 'application/json' };
+  const headers = { 'Content-Type': 'application/json', ...session() };
   return fetch(path, { method, headers, body: JSON.stringify(body) });
 }
 
 export type LoginProblem = { left: number } | { minutes: number } | { detail: string } | 'failed';
 
-/** Nothing when the password is right. */
+/** Keeps the session. Returns nothing when the password is right. */
 export async function login(password: string): Promise<LoginProblem | undefined> {
   try {
     const response = await send('POST', '/api/login', { password });
-    if (response.ok) return undefined;
+    if (response.ok) {
+      const { session } = (await response.json()) as { session: string };
+      remember(SESSION, session);
+      return undefined;
+    }
     if ([401, 403, 429].includes(response.status)) return (await response.json()) as LoginProblem;
   } catch {
     // The same advice as for an answer that makes no sense.

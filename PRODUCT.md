@@ -98,9 +98,11 @@ The accent colours only selected or emphasised elements, never a surface.
 ### Editing
 
 - **Password**: the pencil at the bottom right asks for `LUS_DESK_PASSWORD`.
-  Without that setting it says how to turn editing on. The session is a cookie
-  that scripts cannot read, and lasts 12 hours or until the server restarts. Five
-  wrong attempts block every login for 15 minutes.
+  Without that setting it says how to turn editing on. The session lasts
+  12 hours or until the server restarts. The browser keeps it for this address
+  only, so the services on the other ports do not receive it
+  ([ADR 0004](adr/0004-session-in-a-header.md)). Five wrong attempts block every
+  login for 15 minutes.
 - **Moving and resizing**: a block is dragged from anywhere, a group from its
   title, both resized from the corner. On a touch screen the finger is held for
   0.3 seconds first, so a swipe still scrolls. With the keyboard, arrows move the
@@ -171,7 +173,8 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 - Some sensors report thresholds that are not real: "Sensor (mean)" says 65261
   degrees. The charts show no thresholds.
 - Cookies are shared by every service on the same host name, whatever
-  its port. A write must check the full `Origin`, port included.
+  its port, so no session goes in one. A write also checks the full `Origin`,
+  port included.
 
 ## Open decisions
 

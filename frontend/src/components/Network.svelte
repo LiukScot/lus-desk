@@ -2,6 +2,7 @@
   import type { History, NetworkUnit } from '../lib/api';
   import { speed } from '../lib/format';
   import { t } from '../lib/i18n';
+  import { recall, remember } from '../lib/storage';
   import Chart from './Chart.svelte';
 
   interface Props {
@@ -21,12 +22,12 @@
 
   const saved = () => `unit:${id}`;
   // The choice stays on this device; desk.json says what the others see.
-  let chosen = $state(localStorage.getItem(saved()) as NetworkUnit | null);
+  let chosen = $state(recall(saved()) as NetworkUnit | null);
   const current = $derived(chosen ?? unit);
 
   function choose(next: NetworkUnit) {
     chosen = next;
-    localStorage.setItem(saved(), next);
+    remember(saved(), next);
   }
 
   const lines = $derived([

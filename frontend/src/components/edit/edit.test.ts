@@ -26,8 +26,10 @@ let server: {
   editing: string;
   revision: string;
   pages: object[];
+  /** What the last request for the desk carried. */
+  session: string | null;
   answers: Record<string, () => Response>;
-  asked: { path: string; body: any }[];
+  asked: { path: string; body: any; session: string | null }[];
 };
 let app: object;
 let source: EventTarget;
@@ -58,16 +60,19 @@ const saved = () => server.asked.findLast(({ path }) => path === '/api/desk')?.b
 const silence = () => {
   throw new TypeError('no connection');
 };
+const entered = () => Response.json({ session: 's1' });
 const refuse = (status: number, body: object) => () => Response.json(body, { status });
 
 async function open(editing = 'open') {
-  server = { editing, revision: 'r1', pages: start(), answers: {}, asked: [] };
+  server = { editing, session: null, revision: 'r1', pages: start(), answers: { '/api/login': entered }, asked: [] };
   vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    const session = new Headers(init?.headers).get('X-Lus-Desk-Session');
     if (path === '/api/desk' && !init?.method) {
       const { editing, revision, pages } = server;
+      server.session = session;
       return Response.json({ editing, revision, pages });
     }
-    server.asked.push({ path, body: init?.body ? JSON.parse(init.body as string) : undefined });
+    server.asked.push({ path, session, body: init?.body ? JSON.parse(init.body as string) : undefined });
     return server.answers[path]?.() ?? new Response(null, { status: 204 });
   });
   app = mount(App, { target: document.body });
@@ -87,6 +92,7 @@ beforeEach(() => {
     }
   );
   location.hash = '';
+  localStorage.clear();
 });
 afterEach(async () => {
   await unmount(app);
@@ -109,10 +115,30 @@ it('asks for the password and counts the attempts', async () => {
   server.answers['/api/login'] = refuse(403, { detail: 'the Host header' });
   await press('Unlock editing');
   await until(() => expect(find('[role=alert]').textContent).toContain('Host header'));
-  delete server.answers['/api/login'];
+  expect(server.session).toBeNull();
+  server.answers['/api/login'] = entered;
   server.editing = 'open';
   await press('Unlock editing');
   await editing();
+  expect(server.session).toBe('s1');
+});
+
+it('shows the desk and signs in when the browser blocks the storage', async () => {
+  const blocked = () => {
+    throw new DOMException('blocked', 'SecurityError');
+  };
+  vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+  await open('locked');
+  await until(() => expect(find('.sheet')).toBeTruthy());
+  server.editing = 'open';
+  type('password', 'right');
+  await press('Unlock editing');
+  await editing();
+  expect(server.session).toBe('s1');
+  key('ArrowRight');
+  await new Promise((done) => setTimeout(done));
+  await press('Save');
+  await until(() => expect(server.asked.at(-1)).toMatchObject({ path: '/api/desk', session: 's1' }));
 });
 
 it('explains how to turn editing on', async () => {
@@ -277,7 +303,7 @@ it('restores a previous version', async () => {
   await press('Previous versions');
   await press('Restore');
   await until(() => expect(find('.edit-bar')).toBeNull());
-  expect(server.asked.at(-1)).toEqual({ path: `/api/versions/${time}/restore`, body: { revision: 'r1' } });
+  expect(server.asked.at(-1)).toMatchObject({ path: `/api/versions/${time}/restore`, body: { revision: 'r1' } });
 });
 
 it('keeps the gaps of a group that changes width', async () => {
@@ -471,5 +497,5 @@ it('restores an earlier version', async () => {
   await press('Previous versions');
   await press('Restore');
   await until(() => expect(find('.edit-bar')).toBeNull());
-  expect(server.asked.at(-1)).toEqual({ path: '/api/versions/1700000000000/restore', body: { revision: 'r1' } });
+  expect(server.asked.at(-1)).toMatchObject({ path: '/api/versions/1700000000000/restore', body: { revision: 'r1' } });
 });
