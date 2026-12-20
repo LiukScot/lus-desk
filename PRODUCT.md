@@ -129,7 +129,8 @@ The accent colours only selected or emphasised elements, never a surface.
   `hidden` list of `desk.json` and reads no service for them; a block put back is
   read at once. The bottom bar holds the saving state, "Hidden (n)", "PC view"
   or "Mobile view", and Done as a check icon; on a phone the saving state is an
-  icon only, and the buttons keep their own width.
+  icon only, shown while saving or when a save failed, and the buttons keep
+  their own width.
 - **Two layouts**: a button switches between the computer's and the phone's,
   which is drawn as wide as the page shows it on that screen, and on a computer
   as wide as an iPhone 15 (393 pixels). A new block, or one that

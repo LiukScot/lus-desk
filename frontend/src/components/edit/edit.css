@@ -291,6 +291,12 @@
     padding: 0 0.75rem;
   }
 
+  /* Saved shows nothing; the words stay for screen readers. */
+  .edit-state:not(:has(.icon)) {
+    position: absolute;
+    padding: 0;
+  }
+
   /* Four would not fit: the icon says it, the words stay for screen readers. */
   .edit-state > span {
     position: absolute;

@@ -289,7 +289,7 @@
     </div>
   {/if}
   <p class="edit-state" role="status">
-    <Icon name={problem ? 'alert' : saving ? 'dots' : 'check'} /><span
+    {#if problem || saving}<Icon name={problem ? 'alert' : 'dots'} />{/if}<span
       >{t(problem ? 'not-saved' : saving ? 'saving' : 'saved')}</span
     >
   </p>
