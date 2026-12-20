@@ -19,6 +19,8 @@ export interface Placed {
 export type Widget =
   | { type: 'temperature'; sensors: string[] }
   | { type: 'network'; interface: string; unit: NetworkUnit }
+  | { type: 'host'; part: 'backup' | 'updates' | 'security' | 'tailscale' }
+  /** Any other service: the server keeps its settings. */
   | { type: 'service' };
 
 export type NetworkUnit = 'bytes' | 'bits';
@@ -71,11 +73,16 @@ export interface Figure {
   format: Format;
   /** Shown only when chosen in the edit mode. */
   extra?: boolean;
+  /** Something to look at: a failed backup, a key about to expire. */
+  alert?: boolean;
 }
 
 export type Reading =
   | { figures: Figure[] }
-  | { problem: 'missing-key' | 'refused' | 'unreachable' | 'unexpected'; detail?: string };
+  | {
+      problem: 'missing-key' | 'refused' | 'unreachable' | 'unexpected' | 'no-host' | 'host-late';
+      detail?: string;
+    };
 
 export type ContainerState = 'running' | 'starting' | 'unhealthy' | 'stopped' | 'missing' | 'unknown';
 

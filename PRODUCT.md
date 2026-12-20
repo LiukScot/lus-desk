@@ -69,7 +69,28 @@ The accent colours only selected or emphasised elements, never a surface.
   start. Without Glances it is "Lu's Desk". It used to be the name of the open
   page, which says nothing among other tabs.
 - **Widgets**: Beszel, Arcane, Uptime Kuma, Scrutiny, Pi-hole, Speedtest Tracker,
-  Immich, Nextcloud, Home Assistant, a generic JSON one, temperatures, network.
+  Immich, Nextcloud, Home Assistant, NextDNS, a generic JSON one, temperatures,
+  network, and four about the computer itself.
+- **One site of Uptime Kuma**: with `monitor`, the number in the address of a
+  site in Kuma, the block shows that site's state, ping and uptime of the last
+  24 hours instead of the counts of the whole page. It is for the devices that
+  have no service to read, such as the modem and the access point.
+- **The computer itself**: the host reader (`host/`) runs as root every 10
+  minutes and writes a file that the container reads, mounted read-only. It gives
+  four widgets: the borgmatic backup (state and age), the packages and firmware
+  waiting, fail2ban and the ClamAV signatures, Tailscale (devices online, all,
+  days left on the key). A Nextcloud block adds the state and age of the Nextcloud
+  AIO backup, from the backup list of AIO, when the file has it. Without the file
+  the host blocks say how to install the reader, and the Nextcloud block shows
+  only what Nextcloud says. A file older than 30 minutes is reported, so a reader
+  that stopped is not mistaken for a server that is fine.
+- **NextDNS**: the queries of the last 24 hours and the blocked ones, with the
+  blocked share as another figure. It needs an API key of the account.
+- **Figures to look at**: a figure turns red with a warning sign when a backup
+  failed or is older than 26 hours (Borg's limit, also used by `health-check`), when
+  the ClamAV signatures are older than 2 days, when the Tailscale key expires in
+  less than 14 days, or when a single Kuma site is down. A backup still running
+  is not marked. Nothing is sent: it is seen only on the page.
 - **Network**: bytes or bits, switched on the block and remembered by that
   browser. The chart is the same in both.
 - **Small system widgets**: temperatures and network go down to 1x1. With one row
@@ -85,7 +106,8 @@ The accent colours only selected or emphasised elements, never a surface.
   with their current values: each one is shown or hidden with its box, and
   dragged by its handle, or moved with the arrow keys, to change the order. A
   block shows at least one. Without a choice the first ones show, as before.
-  Speedtest, Scrutiny and Home Assistant have no others; the JSON widget shows
+  Speedtest, Scrutiny, Home Assistant and the host widgets have no others,
+  except the fail2ban jails; the JSON widget shows
   the fields it is given.
 - **Sensor names**: `Tctl` (AMD processors) shows as CPU and `Composite` (NVMe
   drives) as SSD. The others show the name Glances gives. `desk.json` keeps the
@@ -210,6 +232,21 @@ Left out: more than one account, access from the internet, a phone app, alerts.
   the widget gallery of iOS, and cannot be deleted from the page. The list opens
   from a button in the bottom bar. An area always shown at the bottom of the
   edit page, and the list inside the `+` of a group, were discarded.
+
+2026-12-21, by the owner:
+
+- What runs only for root on the server (backups, updates, fail2ban, ClamAV,
+  Tailscale) reaches the page through a file written by a timer on the host. A
+  small web service on the host, and giving the container access to the host's
+  tools, were discarded: the first is one more open port, the second gives the
+  container root on the host.
+- The Nextcloud backup is read from the AIO backup list, not from the
+  `nextcloud-aio-borgbackup` container: that container is removed after each run.
+- The modem and the access point show their state from Uptime Kuma, not from a
+  ping of Lu's Desk.
+- There is no Cloudflare widget: the tunnel was removed from the server on
+  2026-12-16 and nothing is left to check. There is no battery or RAID widget:
+  the server has neither.
 
 ## Limits
 

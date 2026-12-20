@@ -102,6 +102,10 @@ pub enum Widget {
     UptimeKuma {
         url: Url,
         status_page: String,
+        /// One monitor of the page, by the number in its Kuma address, instead
+        /// of the count of all.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        monitor: Option<u64>,
     },
     Scrutiny {
         url: Url,
@@ -126,6 +130,11 @@ pub enum Widget {
         url: Url,
         key: KeyName,
     },
+    NextDns {
+        url: Url,
+        key: KeyName,
+        profile: String,
+    },
     /// Any address that answers with JSON.
     Json {
         url: Url,
@@ -133,6 +142,10 @@ pub enum Widget {
     },
     Temperature {
         sensors: Vec<String>,
+    },
+    /// The computer itself, from the file of the host reader.
+    Host {
+        part: HostPart,
     },
     Network {
         interface: String,
@@ -149,6 +162,18 @@ pub struct Field {
     pub pointer: String,
     #[serde(default)]
     pub format: Format,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HostPart {
+    /// borgmatic, to the Storage Box.
+    Backup,
+    /// Packages and firmware.
+    Updates,
+    /// fail2ban and ClamAV.
+    Security,
+    Tailscale,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,8 +249,9 @@ impl Widget {
             | Widget::Immich { url, .. }
             | Widget::Nextcloud { url, .. }
             | Widget::HomeAssistant { url, .. }
+            | Widget::NextDns { url, .. }
             | Widget::Json { url, .. } => Some(url),
-            Widget::Temperature { .. } | Widget::Network { .. } => None,
+            Widget::Temperature { .. } | Widget::Network { .. } | Widget::Host { .. } => None,
         }
     }
 }

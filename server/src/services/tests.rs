@@ -176,6 +176,128 @@ async fn counts_the_last_beat_of_each_site() {
     );
 }
 
+/// The answer in NextDNS's documentation: the key is not set on the server yet.
+#[tokio::test]
+async fn counts_the_queries_next_dns_blocked() {
+    let status = json!({
+        "data": [
+            {"status": "default", "queries": 1842},
+            {"status": "blocked", "queries": 246},
+            {"status": "allowed", "queries": 37}
+        ],
+        "meta": {"pagination": {"cursor": null}}
+    });
+    let url = serve(Router::new().route(
+        "/profiles/abc123/analytics/status",
+        get(guarded("x-api-key", KEY, status)),
+    ))
+    .await;
+    let widget = json!({"type": "next-dns", "key": "KEY", "profile": "abc123"});
+    let figures = shown(read(widget, &url).await);
+    assert_eq!(
+        figures[..2],
+        expected(json!([["queries", 2125.0], ["blocked", 246.0]]))
+    );
+    assert_eq!(figures[2].0, "+blocked-share");
+    let share = figures[2].1.as_f64().expect("share");
+    assert!((share - 11.576).abs() < 0.01);
+}
+
+/// The content the host reader wrote, for the Nextcloud block.
+fn host_file(name: &str) -> Option<String> {
+    let path = std::env::temp_dir().join("lus-desk-services-host.json");
+    match name {
+        "KEY" => Some(KEY.into()),
+        "LUS_DESK_HOST" => Some(path.to_string_lossy().into()),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn adds_the_backup_to_nextcloud_when_the_host_reader_wrote_it() {
+    let cloud = json!({"ocs": {"data": {
+        "nextcloud": {"system": {"freespace": 1}, "storage": {"num_files": 2}},
+        "activeUsers": {"last24hours": 3},
+    }}});
+    let url = serve(Router::new().route(
+        "/ocs/v2.php/apps/serverinfo/api/v1/info",
+        guarded("nc-token", KEY, cloud),
+    ))
+    .await;
+    let widget: Widget =
+        serde_json::from_value(json!({"type": "nextcloud", "url": url, "key": "KEY"}))
+            .expect("widget");
+    let services = Services::new(Client::new(), host_file);
+    let path = host_file("LUS_DESK_HOST").expect("path");
+    let hour_ago = now() - 3600;
+    let facts =
+        json!({"written": now(), "nextcloud": {"last_archive": hour_ago, "running": false}});
+    std::fs::write(&path, facts.to_string()).expect("host file");
+    let figures = services
+        .read(&widget)
+        .await
+        .expect("a service")
+        .expect("figures");
+    std::fs::remove_file(&path).expect("removed");
+    let labels: Vec<_> = figures.iter().map(|f| f.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "free-space",
+            "active-users",
+            "files",
+            "backup",
+            "backup-age"
+        ]
+    );
+    assert_eq!(figures[3].value, "ok");
+    // Without the file the block shows what Nextcloud says, without a problem.
+    let figures = services
+        .read(&widget)
+        .await
+        .expect("a service")
+        .expect("figures");
+    assert_eq!(figures.len(), 3);
+}
+
+/// The Vodafone Station's answer on the server, one site of the page.
+#[tokio::test]
+async fn reads_one_site_of_the_page() {
+    let beats = json!({
+        "heartbeatList": {
+            "3": [
+                {"status": 0, "time": "2026-12-20 23:20:01", "msg": "", "ping": null},
+                {"status": 1, "time": "2026-12-20 23:21:01", "msg": "", "ping": 1}
+            ],
+            "4": [{"status": 0, "ping": null}],
+        },
+        "uptimeList": {"3_24": 1, "4_24": 0.5},
+    });
+    let url = serve(Router::new().route(
+        "/api/status-page/heartbeat/casa",
+        get(|| async { Json(beats) }),
+    ))
+    .await;
+    let site =
+        |monitor: u64| json!({"type": "uptime-kuma", "status_page": "casa", "monitor": monitor});
+    let up = read(site(3), &url).await.expect("figures");
+    assert_eq!(
+        shown(Ok(up.clone())),
+        expected(json!([["status", "up"], ["ping", 1.0], ["uptime", 100.0]]))
+    );
+    assert!(!up[0].alert);
+    let down = read(site(4), &url).await.expect("figures");
+    assert_eq!(
+        shown(Ok(down.clone())),
+        expected(json!([["status", "down"], ["uptime", 50.0]]))
+    );
+    assert!(down[0].alert);
+    assert!(matches!(
+        read(site(9), &url).await,
+        Err(Problem::Unexpected(_))
+    ));
+}
+
 #[tokio::test]
 async fn a_disk_fails_only_for_the_checks_that_count() {
     let disk = |status: u64| json!({"device": {"device_status": status}, "smart": {}});

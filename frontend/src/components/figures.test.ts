@@ -8,9 +8,9 @@ const item = (label: string): Figure => ({ label, value: 1, format: 'number' });
 const reading = { figures: ['cpu', 'memory', 'disk', 'load', 'uptime'].map(item) };
 let shown: object;
 const area = { x: 0, y: 0, w: 2, h: 1 };
-function show(figures?: string[]) {
+function show(figures?: string[], read: { figures: Figure[] } = reading) {
   const block: Shown = { id: 'nas', name: 'NAS', container: false, widget: { type: 'service' }, desktop: area, phone: area, figures };
-  const live = { state: { revision: '', readings: { nas: reading }, containers: {} }, history: undefined } as unknown as Live;
+  const live = { state: { revision: '', readings: { nas: read }, containers: {} }, history: undefined } as unknown as Live;
   shown = mount(Block, { target: document.body, props: { block, live } });
   flushSync();
 }
@@ -49,4 +49,18 @@ it('has no dots when everything fits', () => {
   show(['disk', 'cpu']);
   expect(dots()).toBeNull();
   expect([...document.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Disk', 'CPU']);
+});
+
+it('marks a figure to look at with an icon and names the backup state', () => {
+  show(undefined, {
+    figures: [
+      { label: 'backup', value: 'failed', format: 'text', alert: true },
+      { label: 'packages', value: 105, format: 'number' },
+    ],
+  });
+  const [first, second] = document.querySelectorAll('dd');
+  expect([first!.textContent, second!.textContent]).toEqual(['failed', '105']);
+  expect(first!.classList.contains('alert')).toBe(true);
+  expect(first!.querySelector('.icon')).not.toBeNull();
+  expect(second!.querySelector('.icon')).toBeNull();
 });

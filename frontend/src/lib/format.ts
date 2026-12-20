@@ -36,7 +36,7 @@ export const time = (milliseconds: number) =>
 export function figure({ label: name, value, format }: Figure): string {
   if (value === null || value === undefined) return '–';
   if (typeof value !== 'number') {
-    return name === 'status' ? label(`status-${value}`) : String(value);
+    return name === 'status' || name === 'backup' ? label(`${name}-${value}`) : String(value);
   }
   switch (format) {
     case 'percent':

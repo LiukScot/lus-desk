@@ -9,6 +9,13 @@ use serde_json::{json, Value};
 use url::Url;
 
 use crate::desk::{Format, KeyName, Widget};
+use crate::host;
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
 
 /// A number and its name. The page translates the names it knows.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -19,6 +26,9 @@ pub struct Figure {
     /// Shown only when chosen in the edit mode.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub extra: bool,
+    /// Something to look at: a failed backup, a key about to expire.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub alert: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -31,6 +41,10 @@ pub enum Problem {
     Unreachable,
     /// The service answered something else than expected.
     Unexpected(String),
+    /// The host reader is not installed.
+    NoHost,
+    /// The host reader last wrote this many minutes ago.
+    HostLate(u64),
 }
 
 type Figures = Result<Vec<Figure>, Problem>;
@@ -49,6 +63,7 @@ fn figure(label: &str, value: impl Into<Value>, format: Format) -> Figure {
         value: value.into(),
         format,
         extra: false,
+        alert: false,
     }
 }
 
@@ -161,13 +176,25 @@ impl Services {
                 key,
                 environment,
             } => self.arcane(url, key, environment).await,
-            Widget::UptimeKuma { url, status_page } => self.uptime_kuma(url, status_page).await,
+            Widget::UptimeKuma {
+                url,
+                status_page,
+                monitor: None,
+            } => self.uptime_kuma(url, status_page).await,
+            Widget::UptimeKuma {
+                url,
+                status_page,
+                monitor: Some(monitor),
+            } => self.kuma_monitor(url, status_page, *monitor).await,
+            Widget::Host { part } => host::read(self.host_file().as_deref(), now())
+                .and_then(|facts| host::figures(&facts, *part, now())),
             Widget::Scrutiny { url } => self.scrutiny(url).await,
             Widget::PiHole { url, password } => self.pi_hole(url, password).await,
             Widget::Speedtest { url, key } => self.speedtest(url, key).await,
             Widget::Immich { url, key } => self.immich(url, key).await,
             Widget::Nextcloud { url, key } => self.nextcloud(url, key).await,
             Widget::HomeAssistant { url, key } => self.home_assistant(url, key).await,
+            Widget::NextDns { url, key, profile } => self.next_dns(url, key, profile).await,
             Widget::Json { url, fields } => {
                 fetch(self.http.get(url.clone())).await.and_then(|answer| {
                     fields
@@ -437,6 +464,79 @@ impl Services {
                 ("shares", "/nextcloud/shares/num_shares", Format::Number),
             ],
         ));
+        // Without the host reader the block shows what Nextcloud says.
+        if let Ok(facts) = host::read(self.host_file().as_deref(), now()) {
+            figures.extend(host::nextcloud_backup(&facts, now()));
+        }
+        Ok(figures)
+    }
+
+    /// The queries of the last day, by what NextDNS did with them.
+    async fn next_dns(&self, url: &Url, key: &KeyName, profile: &str) -> Figures {
+        let path = format!("/profiles/{profile}/analytics/status?from=-1d");
+        let request = self
+            .http
+            .get(address(url, &path))
+            .header("X-Api-Key", self.key(key)?);
+        let answer = fetch(request).await?;
+        let rows = at(&answer, "/data")?
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let count = |wanted: Option<&str>| -> f64 {
+            rows.iter()
+                .filter(|row| wanted.is_none_or(|wanted| row["status"] == wanted))
+                .filter_map(|row| row["queries"].as_f64())
+                .sum()
+        };
+        let (queries, blocked) = (count(None), count(Some("blocked")));
+        let mut figures = vec![
+            figure("queries", queries, Format::Number),
+            figure("blocked", blocked, Format::Number),
+        ];
+        if queries > 0.0 {
+            figures.push(Figure {
+                extra: true,
+                ..figure("blocked-share", blocked / queries * 100.0, Format::Percent)
+            });
+        }
+        Ok(figures)
+    }
+
+    /// The content of the host reader's file, when it is there.
+    fn host_file(&self) -> Option<String> {
+        let path = (self.key)("LUS_DESK_HOST").unwrap_or_else(|| host::FILE.into());
+        std::fs::read_to_string(&path)
+            .inspect_err(|error| tracing::debug!(%error, path, "[developer] No host file"))
+            .ok()
+    }
+
+    async fn kuma_monitor(&self, url: &Url, page: &str, monitor: u64) -> Figures {
+        let path = format!("/api/status-page/heartbeat/{page}");
+        let answer = fetch(self.http.get(address(url, &path))).await?;
+        let beat = at(&answer, &format!("/heartbeatList/{monitor}"))
+            .map_err(|_| Problem::Unexpected(format!("no monitor {monitor} on the page {page}")))?
+            .as_array()
+            .and_then(|beats| beats.last())
+            .ok_or_else(|| Problem::Unexpected(format!("monitor {monitor} has no check yet")))?;
+        // 0 down, 1 up, 2 being tried again, 3 in maintenance.
+        let status = match beat["status"].as_u64() {
+            Some(0) => "down",
+            Some(1) => "up",
+            Some(2) => "pending",
+            _ => "maintenance",
+        };
+        let mut figures = vec![Figure {
+            alert: status == "down",
+            ..figure("status", status, Format::Text)
+        }];
+        if let Some(ping) = beat["ping"].as_f64() {
+            figures.push(figure("ping", ping, Format::Milliseconds));
+        }
+        let uptime = answer.pointer(&format!("/uptimeList/{monitor}_24"));
+        if let Some(uptime) = uptime.and_then(Value::as_f64) {
+            figures.push(figure("uptime", uptime * 100.0, Format::Percent));
+        }
         Ok(figures)
     }
 

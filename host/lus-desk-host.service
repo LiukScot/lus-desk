@@ -1,0 +1,8 @@
+[Unit]
+Description=Write the facts Lu's Desk shows about this computer
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lus-desk-host.py
+Nice=10
