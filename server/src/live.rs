@@ -1,9 +1,9 @@
 //! What changes on the page: figures, states of the containers and system
 //! samples. Services are read only while somebody has the page open.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::future::join_all;
@@ -29,18 +29,21 @@ pub enum Reading {
 /// By the id of the block.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct State {
+    /// Tells an open page that the desk was changed somewhere else.
+    revision: String,
     readings: BTreeMap<String, Reading>,
     containers: BTreeMap<String, ContainerState>,
 }
 
 pub struct Live {
-    pub desk: Desk,
+    desk: Mutex<Arc<Desk>>,
     services: Services,
     http: reqwest::Client,
     docker: Option<String>,
     state: watch::Sender<State>,
     samples: broadcast::Sender<Sample>,
     history: Mutex<History>,
+    hostname: OnceLock<String>,
     opened: [Notify; 2],
 }
 
@@ -51,16 +54,37 @@ impl Live {
         http: reqwest::Client,
         docker: Option<String>,
     ) -> Arc<Self> {
+        let state = State {
+            revision: desk.revision(),
+            ..State::default()
+        };
         Arc::new(Live {
-            desk,
+            desk: Mutex::new(Arc::new(desk)),
             services,
             http,
             docker,
-            state: watch::Sender::default(),
+            state: watch::Sender::new(state),
             samples: broadcast::Sender::new(4),
             history: Mutex::default(),
+            hostname: OnceLock::new(),
             opened: Default::default(),
         })
+    }
+
+    pub fn desk(&self) -> Arc<Desk> {
+        self.desk.lock().expect("desk").clone()
+    }
+
+    pub fn replace(&self, desk: Desk) {
+        // Before the pages hear of it: they ask for it at once.
+        let desk = Arc::new(desk);
+        *self.desk.lock().expect("desk") = desk.clone();
+        self.state.send_modify(|state| {
+            let ids: HashSet<&str> = desk.blocks().map(|block| block.id.as_str()).collect();
+            state.readings.retain(|id, _| ids.contains(id.as_str()));
+            state.containers.retain(|id, _| ids.contains(id.as_str()));
+            state.revision = desk.revision();
+        });
     }
 
     pub fn watch(&self) -> (watch::Receiver<State>, broadcast::Receiver<Sample>) {
@@ -71,6 +95,11 @@ impl Live {
 
     pub fn history(&self) -> serde_json::Result<String> {
         serde_json::to_string(&*self.history.lock().expect("history"))
+    }
+
+    /// `None` until Glances has answered.
+    pub fn hostname(&self) -> Option<&str> {
+        self.hostname.get().map(String::as_str)
     }
 
     pub fn start(self: &Arc<Self>, glances: Option<Glances>) {
@@ -109,7 +138,8 @@ impl Live {
     /// Each reading goes to the page as it arrives: a slow service does not
     /// hold back the others.
     async fn read_services(&self) {
-        join_all(self.desk.blocks().map(|block| async move {
+        let desk = self.desk();
+        join_all(desk.blocks().map(|block| async move {
             let widget = block.widget.as_ref()?;
             let reading = match self.services.read(widget).await? {
                 Ok(figures) => Reading::Figures { figures },
@@ -131,7 +161,7 @@ impl Live {
             tracing::warn!(%error, "[developer] Docker did not answer: check LUS_DESK_DOCKER");
         }
         let containers = self
-            .desk
+            .desk()
             .blocks()
             .filter_map(|block| {
                 let name = block.container.as_ref()?;
@@ -153,8 +183,21 @@ impl Live {
         let mut timer = tokio::time::interval(history::INTERVAL);
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut working = true;
+        let mut warned = false;
         loop {
             timer.tick().await;
+            if self.hostname.get().is_none() {
+                match glances.hostname().await {
+                    Ok(name) => {
+                        self.hostname.get_or_init(|| name);
+                    }
+                    Err(error) if !warned => {
+                        tracing::warn!(%error, "[developer] Glances did not give the name of the server");
+                        warned = true;
+                    }
+                    Err(_) => {}
+                }
+            }
             match glances.read().await {
                 Ok(sample) => {
                     working = true;
@@ -198,6 +241,10 @@ mod tests {
             .route("/service", get(service))
             .route("/containers/json", get(async move || Json(containers)))
             .route("/api/5/sensors", get(async move || Json(sensors)))
+            .route(
+                "/api/5/system",
+                get(async || Json(json!({"hostname": "home", "os_name": "Linux"}))),
+            )
             .route("/api/5/network", get(async || Json(json!({"data": []}))));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -236,6 +283,7 @@ mod tests {
     async fn an_open_page_receives_figures_containers_and_samples() {
         let address = serve(Arc::default()).await;
         let live = live(&address, &address);
+        assert_eq!(live.hostname(), None);
         let (mut state, mut samples) = live.watch();
         live.start(Some(Glances::new(reqwest::Client::new(), &address)));
 
@@ -255,6 +303,7 @@ mod tests {
         let sample = timeout(LIMIT, samples.recv()).await.expect("in time");
         assert_eq!(sample.expect("sample").values["temperature:Tctl"], 50.0);
         assert!(live.history().expect("history").contains("50"));
+        assert_eq!(live.hostname(), Some("home"));
     }
 
     #[tokio::test]
@@ -266,6 +315,23 @@ mod tests {
             state["containers"],
             json!({"app": "unknown", "gone": "unknown"})
         );
+    }
+
+    #[tokio::test]
+    async fn a_changed_desk_reaches_the_open_pages_without_what_was_removed() {
+        let live = live("http://127.0.0.1:1", "http://127.0.0.1:1");
+        let (mut state, _samples) = live.watch();
+        live.read_containers().await;
+        let before = state.borrow_and_update().revision.clone();
+        live.replace(Desk::empty());
+        timeout(LIMIT, state.changed())
+            .await
+            .expect("in time")
+            .expect("state");
+        let after = state.borrow();
+        assert_ne!(after.revision, before);
+        assert_eq!(after.revision, live.desk().revision());
+        assert!(after.containers.is_empty());
     }
 
     #[tokio::test]

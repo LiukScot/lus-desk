@@ -3,6 +3,8 @@ services:
   lus-desk:
     build: .
     restart: unless-stopped
+    # The owner of ./data, so that the page can save. `id -u` and `id -g` tell yours.
+    user: "${LUS_DESK_USER:-1000:1000}"
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

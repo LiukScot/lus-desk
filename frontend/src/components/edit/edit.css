@@ -1,0 +1,277 @@
+/* The edit mode. It comes after gridstack.css, whose names it uses. */
+.edit-title {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem 0.75rem;
+}
+
+.edit-title > .tonal {
+  margin-left: auto;
+}
+
+/* Its layers stay under the bars. */
+.stage {
+  position: relative;
+  isolation: isolate;
+  margin-top: 0.5rem;
+}
+
+/* The canvas of the other kind of screen, at its own size. */
+.stage.phone {
+  max-width: 30rem;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.edit-group > .grid-stack-item-content {
+  inset: 0 !important;
+  overflow: visible !important;
+}
+
+.edit-group > .grid-stack-item-content::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0;
+  border-radius: 1.5rem;
+  background: hsl(var(--foreground) / 0.06);
+}
+
+.edit-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: calc(var(--unit) / 2);
+  padding: 0 0.75rem;
+  cursor: grab;
+}
+
+.edit-head > .icon {
+  color: hsl(var(--muted-foreground));
+}
+
+.edit-head > h2 {
+  flex: 1;
+  overflow: hidden;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edit-head > .round {
+  width: 2rem;
+  height: 2rem;
+  background: none;
+}
+
+/* The library makes a column a part of the group's width, so the blocks would
+ * stretch while the group is resized. */
+.edit-blocks {
+  --gs-column-width: var(--unit) !important;
+}
+
+.edit-block {
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.edit-block > .grid-stack-item-content {
+  inset: calc(var(--gap) / 2) !important;
+  overflow: visible !important;
+}
+
+.edit-block .block {
+  height: 100%;
+  margin: 0;
+}
+
+/* A small bookmark has no pointer over it to show its name. */
+@container (max-width: 130px) and (max-height: 130px) {
+  .edit-block .bookmark .text {
+    bottom: 0.375rem;
+    padding: 0 0.375rem;
+  }
+
+  .edit-block .bookmark .name {
+    display: block;
+    overflow: hidden;
+    color: hsl(var(--muted-foreground));
+    font-size: 0.6875rem;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .edit-block .bookmark .logo {
+    margin-bottom: 0.75rem;
+  }
+}
+
+.edit-block.selected .block {
+  outline: 2px solid hsl(var(--primary));
+}
+
+.edit-block:focus-visible {
+  outline: none;
+}
+
+.edit-block:focus-visible .block {
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: 2px;
+}
+
+.edit-block.ui-draggable-dragging .block {
+  background: hsl(var(--secondary));
+  box-shadow: var(--shadow);
+}
+
+/* The corner that resizes: its name in the library is kept. */
+.grid-stack-item > .ui-resizable-se {
+  right: 0;
+  bottom: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  background: none;
+  transform: none;
+}
+
+.grid-stack-item > .ui-resizable-se::after {
+  content: '';
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: solid hsl(var(--primary));
+  border-width: 0 3px 3px 0;
+  border-bottom-right-radius: 0.5rem;
+}
+
+/* A block in the corner of its group covers the group's handle almost whole:
+ * the block's one is above, and the group's reaches outside. */
+.edit-block > .ui-resizable-se {
+  z-index: 102;
+}
+
+.edit-group > .ui-resizable-se {
+  /* No further: on a phone the edge of the screen is there. */
+  right: -0.4375rem;
+  bottom: -0.625rem;
+  width: 2.1875rem;
+  height: 2.375rem;
+}
+
+.edit-group > .ui-resizable-se::after {
+  right: 0.5625rem;
+  bottom: 0.8125rem;
+  border-color: hsl(var(--muted-foreground));
+  border-bottom-right-radius: 0.625rem;
+}
+
+.grid-stack-placeholder > .placeholder-content {
+  inset: calc(var(--gap) / 2) !important;
+  border: 2px dashed hsl(var(--primary) / 0.7);
+  border-radius: 1.25rem;
+  background: none;
+}
+
+.tools {
+  position: absolute;
+  top: calc(var(--unit) * var(--y));
+  left: calc(var(--unit) * var(--x));
+  z-index: 8;
+  display: flex;
+  gap: 0.375rem;
+  padding: 0.375rem;
+  border-radius: 1.5rem;
+  background: hsl(var(--popover));
+  box-shadow: var(--shadow);
+  transform: translateY(calc(-100% + 0.5rem));
+}
+
+.tools.right {
+  transform: translate(-100%, calc(-100% + 0.5rem));
+}
+
+.new-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  height: 3rem;
+  margin-top: 0.75rem;
+  border: 0;
+  border-radius: 1.5rem;
+  background: hsl(var(--foreground) / 0.06);
+  color: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.edit-bar {
+  position: fixed;
+  z-index: 10;
+  right: max(var(--edge), env(safe-area-inset-right));
+  bottom: max(var(--edge), env(safe-area-inset-bottom));
+  display: flex;
+  gap: 0.375rem;
+  padding: 0.625rem;
+  border-radius: 1.75rem;
+  background: hsl(var(--popover));
+  box-shadow: var(--shadow);
+}
+
+.edit-problem {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.75rem);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  width: min(24rem, calc(100vw - 2 * var(--edge)));
+  padding: 1rem 1.25rem;
+  border-radius: 1.5rem;
+  background: hsl(var(--popover));
+  box-shadow: var(--shadow);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+/* The buttons that save are in the other corner. */
+.edit-title + .page-bar {
+  max-width: calc(100vw - 2 * var(--edge) - 24rem);
+}
+
+@media (max-width: 1023px) {
+  /* The pages go under the title: the buttons that save take the bottom. */
+  .edit-title + .page-bar {
+    position: static;
+    margin-top: 0.75rem;
+    max-width: 100%;
+    box-shadow: none;
+  }
+
+  .edit-bar {
+    left: max(var(--edge), env(safe-area-inset-left));
+  }
+
+  .edit-bar > .button {
+    flex: 1;
+  }
+
+  .stage.desktop {
+    overflow: auto hidden;
+    padding-bottom: 0.625rem;
+  }
+
+  .stage.desktop > .edit-canvas {
+    width: 62rem;
+  }
+}

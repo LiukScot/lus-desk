@@ -51,9 +51,9 @@ class FakeSource extends EventTarget {
 
 let app: object | undefined;
 
-async function show(pages: object[] | null) {
+async function show(pages: object[] | null, server: string | null = null) {
   vi.stubGlobal('fetch', async (path: string) => {
-    if (path === '/api/desk') return pages ? Response.json({ pages }) : new Response('', { status: 502 });
+    if (path === '/api/desk') return pages ? Response.json({ pages, server }) : new Response('', { status: 502 });
     return Response.json({ times: [1], series: { 'received:eth0': [1500], 'sent:eth0': [0] } });
   });
   app = mount(App, { target: document.body });
@@ -121,6 +121,44 @@ it('changes page with the address', async () => {
   expect(find('.bookmark')).toBeNull();
 });
 
+it('is titled with the name of the server on every page', async () => {
+  await show([page('a', 'Casa', [router]), page('b', 'Rete', [network])], 'home');
+  expect(document.title).toBe('home');
+  location.hash = '#b';
+  window.dispatchEvent(new Event('hashchange'));
+  flushSync();
+  expect(document.title).toBe('home');
+});
+
+it('is titled Lu\'s Desk when the name is not known', async () => {
+  await show([page('a', 'Casa', [router])]);
+  expect(document.title).toBe("Lu's Desk");
+});
+
+it('tries again when a desk saved elsewhere does not arrive', async () => {
+  await show([page('casa', 'Casa', [router])]);
+  const state = { revision: 'r2', readings: {}, containers: {} };
+  const answer = vi.fn(async () => new Response('', { status: 502 }));
+  vi.stubGlobal('fetch', answer);
+  FakeSource.all[0]!.send('state', state);
+  await vi.waitFor(() => expect(answer).toHaveBeenCalledOnce());
+  await new Promise((done) => setTimeout(done));
+  answer.mockImplementation(async () => Response.json({ pages: [page('casa', 'Villa', [])], revision: 'r2' }));
+  FakeSource.all[0]!.send('state', state);
+  await vi.waitFor(() => {
+    flushSync();
+    expect(find('h1').textContent).toBe('Villa');
+  });
+});
+
+it('draws two sensors that have the same name', async () => {
+  const both = { ...temperature, widget: { type: 'temperature', sensors: ['Tctl', 'CPU'] } };
+  await show([page('casa', 'Casa', [both])]);
+  const values = { 'temperature:Tctl': 48, 'temperature:CPU': 51 };
+  FakeSource.all[0]!.send('sample', { time: Date.UTC(2026, 0, 1), values });
+  expect(find('.legend').textContent).toMatch(/CPU\s*48 °C\s*CPU\s*51 °C/);
+});
+
 it('says when the connection is lost and opens it again', async () => {
   await show([page('casa', 'Casa', [router])]);
   vi.useFakeTimers();
@@ -138,7 +176,7 @@ it('says when the connection is lost and opens it again', async () => {
 
 it('explains an empty desk and a server that does not answer', async () => {
   await show([]);
-  expect(find('.notice').textContent).toContain('README');
+  expect(find('.notice').textContent).toContain('pencil');
   await unmount(app!);
   await show(null);
   expect(find('[role=alert] button').textContent).toBe('Try again');
@@ -162,7 +200,7 @@ it('shows the value and the time under the pointer', async () => {
   const live = FakeSource.all[0]!;
   live.send('sample', { time: Date.UTC(2026, 0, 1), values: { 'temperature:Tctl': 48 } });
   live.send('sample', { time: Date.UTC(2026, 0, 1) + 5000, values: { 'temperature:Tctl': 61 } });
-  expect(find('.legend').textContent).toMatch(/Tctl\s*61 °C\s*Missing\s*–/);
+  expect(find('.legend').textContent).toMatch(/CPU\s*61 °C\s*Missing\s*–/);
 
   const plot = find('.plot');
   plot.getBoundingClientRect = () => new DOMRect(0, 0, 719, 100);
@@ -206,6 +244,15 @@ it('shows the first letters when a logo does not load', async () => {
   find('.logo img').dispatchEvent(new Event('error'));
   flushSync();
   expect(find('.logo').textContent?.trim()).toBe('Im');
+
+  const icon = 'http://icons/right.svg';
+  const pages = [page('casa', 'Casa', [{ ...immich, icon }])];
+  vi.stubGlobal('fetch', async () => Response.json({ pages, revision: 'r2' }));
+  FakeSource.all[0]!.send('state', { revision: 'r2', readings: {}, containers: {} });
+  await vi.waitFor(() => {
+    flushSync();
+    expect(find('.logo img')?.getAttribute('src')).toBe(icon);
+  });
 });
 
 it('stops the updates while the page is in the background', async () => {

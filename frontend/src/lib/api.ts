@@ -41,6 +41,11 @@ export interface Page {
 
 export interface Desk {
   pages: Page[];
+  /** Changes with the content of the desk. */
+  revision: string;
+  /** The name of the computer, once Glances has told it. */
+  server: string | null;
+  editing: 'off' | 'locked' | 'open';
 }
 
 export type Format = 'number' | 'percent' | 'bytes' | 'byte-rate' | 'bit-rate' | 'milliseconds' | 'text';
@@ -58,6 +63,7 @@ export type Reading =
 export type ContainerState = 'running' | 'starting' | 'unhealthy' | 'stopped' | 'missing' | 'unknown';
 
 export interface State {
+  revision: string;
   readings: Record<string, Reading>;
   containers: Record<string, ContainerState>;
 }
@@ -72,11 +78,68 @@ export interface History {
   series: Record<string, (number | null)[]>;
 }
 
+export class SignedOut extends Error {}
+
 async function get<T>(path: string): Promise<T> {
   const response = await fetch(path);
+  if (response.status === 401) throw new SignedOut(path);
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return response.json() as Promise<T>;
 }
 
 export const getDesk = () => get<Desk>('/api/desk');
 export const getHistory = () => get<History>('/api/history');
+
+function send(method: string, path: string, body: object): Promise<Response> {
+  const headers = { 'Content-Type': 'application/json' };
+  return fetch(path, { method, headers, body: JSON.stringify(body) });
+}
+
+export type LoginProblem = { left: number } | { minutes: number } | { detail: string } | 'failed';
+
+/** Nothing when the password is right. */
+export async function login(password: string): Promise<LoginProblem | undefined> {
+  try {
+    const response = await send('POST', '/api/login', { password });
+    if (response.ok) return undefined;
+    if ([401, 403, 429].includes(response.status)) return (await response.json()) as LoginProblem;
+  } catch {
+    // The same advice as for an answer that makes no sense.
+  }
+  return 'failed';
+}
+
+export type SaveProblem = 'signed-out' | 'conflict' | 'failed' | { detail: string };
+
+async function saved(request: Promise<Response>): Promise<SaveProblem | undefined> {
+  try {
+    const response = await request;
+    if (response.ok) return undefined;
+    if (response.status === 401) return 'signed-out';
+    if (response.status === 409) return 'conflict';
+    return (await response.json()) as { detail: string };
+  } catch {
+    return 'failed';
+  }
+}
+
+export const saveDesk = (revision: string, pages: Page[]) => saved(send('PUT', '/api/desk', { revision, pages }));
+export const restoreVersion = (revision: string, time: number) =>
+  saved(send('POST', `/api/versions/${time}/restore`, { revision }));
+/** When each version was replaced, the latest first. */
+export const getVersions = () => get<number[]>('/api/versions');
+
+export interface Proposal {
+  name: string | null;
+  icon: string | null;
+}
+
+export async function propose(link: string): Promise<Proposal> {
+  try {
+    const response = await send('POST', '/api/bookmark', { link });
+    if (response.ok) return (await response.json()) as Proposal;
+  } catch {
+    // The form asks for the name and the logo.
+  }
+  return { name: null, icon: null };
+}

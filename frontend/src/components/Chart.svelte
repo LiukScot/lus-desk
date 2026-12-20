@@ -6,6 +6,8 @@
 
   interface Line {
     label: string;
+    /** Takes the place of the label in a narrow block. */
+    sign?: string;
     values: Values;
   }
 
@@ -42,9 +44,12 @@
 </script>
 
 <dl class="legend">
-  {#each lines as line, i (line.label)}
+  {#each lines as line, i}
     <div class="line-{i}">
-      <dt>{line.label}</dt>
+      <dt class:signed={line.sign}>
+        <span>{line.label}</span>
+        {#if line.sign}<span class="sign" aria-hidden="true">{line.sign}</span>{/if}
+      </dt>
       <dd>{shown(line.values)}</dd>
     </div>
   {/each}
@@ -59,7 +64,7 @@
     onpointercancel={() => (pointed = null)}
   >
     <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-      {#each lines as line, i (line.label)}
+      {#each lines as line, i}
         {#if i === 0}<path class="area" d={path(line.values, scale, SAMPLES, true)} />{/if}
         <path class="line line-{i}" d={path(line.values, scale, SAMPLES, false)} />
       {/each}

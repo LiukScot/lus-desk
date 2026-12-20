@@ -15,7 +15,7 @@ from the browser instead of by editing files.
 - The owner, and whoever is on the same Tailscale tailnet.
 - Opened from a phone and from a computer.
 - Reachable only from the tailnet, like the Homepage it replaces. Viewing needs
-  no login today.
+  no login; editing needs the password.
 
 ## Requirements from the owner
 
@@ -26,9 +26,8 @@ from the browser instead of by editing files.
 4. Resize widgets freely by dragging.
 5. New system widgets for temperatures and network. The network widget offers
    bits or bytes per second and keeps its chart in both.
-6. Better bookmark widgets: each bookmark is a square tile on the grid, with
-   its logo always visible in the centre. It can be enlarged and assigned to a
-   group (an area).
+6. Better bookmark widgets: each bookmark is a tile on the grid, with its
+   logo always visible. It can be enlarged and assigned to a group (an area).
 7. Areas with a name inside a page.
 8. More than one page.
 
@@ -55,7 +54,7 @@ The accent colours only selected or emphasised elements, never a surface.
 
 ## Built
 
-The page is read-only. `README.md` explains the settings and `desk.json`.
+`README.md` explains the settings and `desk.json`.
 
 - **Server** (`server/`): one program that contains the page. It checks
   `desk.json` at the start and refuses a wrong one, saying where the mistake is.
@@ -66,10 +65,22 @@ The page is read-only. `README.md` explains the settings and `desk.json`.
   service does not hold back the others.
 - **Samples**: Glances is read every 5 seconds, always, and one hour stays in
   memory, so a chart is full when the page opens. A restart empties it.
+- **Browser title**: the name of the server, which Glances gives once after each
+  start. Without Glances it is "Lu's Desk". It used to be the name of the open
+  page, which says nothing among other tabs.
 - **Widgets**: Beszel, Arcane, Uptime Kuma, Scrutiny, Pi-hole, Speedtest Tracker,
   Immich, Nextcloud, Home Assistant, a generic JSON one, temperatures, network.
 - **Network**: bytes or bits, switched on the block and remembered by that
   browser. The chart is the same in both.
+- **Small system widgets**: temperatures and network go down to 1x1. With one row
+  or one column there is no chart, only the figures. In one column arrows stand
+  for download and upload. The bytes or bits switch needs three columns, or four
+  on a narrow phone; in a narrower block the unit stays the last one chosen.
+- **Small service widgets**: a block shows as many whole lines of figures as it
+  has room for, the first ones; a larger one shows them all.
+- **Sensor names**: `Tctl` (AMD processors) shows as CPU and `Composite` (NVMe
+  drives) as SSD. The others show the name Glances gives. `desk.json` keeps the
+  names of Glances.
 - **Charts**: pointing at one shows the values and the time of that moment.
 - **Container dot**: green on, orange starting, red with problems, a red ring
   stopped or not found, a grey ring when Docker does not answer. Its text says
@@ -84,13 +95,41 @@ The page is read-only. `README.md` explains the settings and `desk.json`.
 - **Widths**: the phone layout is used below 1024 pixels
   ([ADR 0002](adr/0002-one-phone-layout-below-1024.md)).
 
+### Editing
+
+- **Password**: the pencil at the bottom right asks for `LUS_DESK_PASSWORD`.
+  Without that setting it says how to turn editing on. The session is a cookie
+  that scripts cannot read, and lasts 12 hours or until the server restarts. Five
+  wrong attempts block every login for 15 minutes.
+- **Moving and resizing**: a block is dragged from anywhere, a group from its
+  title, both resized from the corner. On a touch screen the finger is held for
+  0.3 seconds first, so a swipe still scrolls. With the keyboard, arrows move the
+  selected block and Shift with the arrows resizes it. A group grows with its
+  blocks ([ADR 0003](adr/0003-gridstack-only-while-editing.md)). When a group
+  gets narrower, only the blocks that no longer fit move.
+- **Toolbar**: a click on a block shows edit, size and remove.
+- **Two layouts**: a button switches between the computer's and the phone's. A
+  new block, or one that changes group, gets the first free place in the layout
+  not shown. The phone's has no empty rows.
+- **Bookmarks**: the `+` of a group adds one. The server reads the page at the
+  link and proposes its title and logo; both can be changed. Another link
+  replaces what was proposed, not what was written by hand.
+- **Groups and pages**: added, renamed and removed. The last page stays.
+- **Saving**: nothing changes until Save. Leaving with changes asks first. If
+  another device saved in the meantime the save is refused, and the new version
+  has to be loaded. A save repeated after a lost answer is accepted. Open pages
+  show a save by themselves.
+- **Previous versions**: each save keeps the page it replaces in
+  `data/versions/`, 20 at most. Restoring one is a save too, so it can be undone.
+- **What the browser can change**: names, links, logos and places. The settings
+  of a widget stay as they are in `desk.json`, because the browser never gets
+  them.
+
 ## To build
 
-1. The password and the edit mode: dragging and resizing groups and blocks, new
-   pages, saved from the interface.
-2. Forms for the settings of a widget, with the list of the sensors and network
-   interfaces found.
-3. Installation beside Homepage on another port, then in its place.
+1. Adding service, temperature and network widgets from the page, and forms for
+   their settings, with the list of the sensors and network interfaces found.
+2. Installation in Homepage's place.
 
 Left out: more than one account, access from the internet, a phone app, alerts.
 
@@ -101,9 +140,10 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 - Repository and folder `lus-desk`, shown name "Lu's Desk".
 - Independent of Homepage, in Rust and Svelte
   ([ADR 0001](adr/0001-independent-rust-and-svelte.md)).
-- Bookmarks are square tiles and stay square when enlarged (1x1, 2x2, 3x3). The
-  name shows under the logo when the tile is large enough; on the smallest one it
-  shows on mouse hover and in edit mode. There is no list or icons-only format.
+- Bookmarks are tiles of any shape, square when added. The name shows under the
+  logo, or beside it when the tile is one row high and at least two columns wide.
+  On the smallest one it shows on mouse hover and in edit mode. Tiles that stayed
+  square when enlarged were tried and discarded: they could not fill a wide gap.
   Pasting a link proposes title and logo, and the logo can be changed by hand.
 - Viewing needs no password. One admin password unlocks editing for 12 hours;
   five wrong attempts block the login for 15 minutes.
@@ -116,6 +156,8 @@ Left out: more than one account, access from the internet, a phone app, alerts.
   width. Blocks move inside a group and from one group to another, and a group
   grows when its content needs more room. The two other layouts shown,
   side-by-side panels and a fixed system column, were discarded.
+- Editing happens directly on the page, with a small toolbar over the selected
+  block. The two other drafts were discarded.
 - The server reads Glances every 5 seconds and keeps one hour in memory.
 - The network widget shows bytes by default, bits by choice.
 - The accent is the fixed pastel orange of one-dl.
@@ -133,7 +175,7 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 
 ## Open decisions
 
-- The screens: three mockups each before building them.
+- The screens still to build: three mockups each before building them.
 - How the image is published and when it replaces Homepage on the server.
 - The logos come from jsdelivr.net, as in Homepage: without internet the first two
   letters show. They could be kept on the server.

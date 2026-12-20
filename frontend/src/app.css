@@ -66,7 +66,8 @@ a {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
 }
 
@@ -298,6 +299,23 @@ main {
   font-weight: 600;
 }
 
+/* As many whole lines as there is room for under the name, and no wider than
+ * the block: the first figures are the ones that count. */
+.service dl {
+  --line: calc(1.35em + 0.125rem);
+  max-height: round(down, 100cqh - 2rem, var(--line));
+  overflow: hidden;
+}
+
+.service dl > div {
+  max-width: 100%;
+}
+
+.service dt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* As high as the line of figures that takes its place. */
 .waiting {
   width: 60%;
@@ -347,7 +365,7 @@ main {
   height: 100cqh;
 }
 
-@container (max-width: 130px) {
+@container (max-width: 130px) and (max-height: 130px) {
   .bookmark .name {
     color: transparent;
   }
@@ -360,14 +378,43 @@ main {
   }
 }
 
+/* Wide and low: the name beside the logo, as in the blocks of the services. */
+@container (min-width: 131px) and (max-height: 130px) {
+  .bookmark .logo {
+    width: 2.375rem;
+    height: 2.375rem;
+    margin-left: 1rem;
+  }
+
+  .bookmark .text {
+    position: static;
+    flex: 0 1 auto;
+    padding: 0 1rem 0 0;
+  }
+
+  .bookmark .name {
+    font-size: 0.9375rem;
+  }
+
+  .bookmark .name > a::after {
+    inset: 0;
+    height: auto;
+  }
+}
+
 .chart {
-  padding: 0.875rem 1rem;
+  padding: 0;
 }
 
 .chart .text {
   display: flex;
   flex-direction: column;
   height: 100%;
+  padding: 0.875rem 1rem;
+}
+
+.sign {
+  display: none;
 }
 
 .legend > .line-0 > dd {
@@ -469,6 +516,84 @@ main {
   color: hsl(var(--primary-foreground));
 }
 
+/* One row or one column: the figures without the chart. */
+@container (max-width: 130px) or (max-height: 130px) {
+  .chart .text {
+    justify-content: center;
+    padding-block: 0.5rem;
+  }
+
+  .chart :is(.plot, .no-samples) {
+    display: none;
+  }
+}
+
+@container (max-width: 260px) {
+  .chart .units {
+    display: none;
+  }
+
+  .chart dl {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+}
+
+@container (max-width: 130px) {
+  .chart .text {
+    padding-inline: 0.5rem;
+  }
+
+  .chart .name {
+    font-size: 0.75rem;
+  }
+
+  .chart dl {
+    font-size: 0.75rem;
+  }
+
+  .chart dl > div {
+    justify-content: space-between;
+  }
+
+  .chart dt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chart .signed > span:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .chart .signed {
+    flex: none;
+  }
+
+  .chart .sign {
+    display: inline;
+  }
+}
+
+/* One column of a phone: "88.8 Mbit/s" has to fit. */
+@container (max-width: 90px) {
+  .chart .text {
+    padding-inline: 0.375rem;
+  }
+
+  .chart dl {
+    font-size: 0.6875rem;
+    letter-spacing: -0.02em;
+  }
+
+  .chart dl > div {
+    gap: 0.125rem;
+  }
+}
+
 /* A finger needs more than what is drawn. */
 @media (pointer: coarse) {
   .units > button {
@@ -489,7 +614,8 @@ main {
   left: max(var(--edge), env(safe-area-inset-left));
   display: flex;
   gap: 0.25rem;
-  max-width: calc(100vw - 2 * var(--edge));
+  /* The pencil is in the other corner. */
+  max-width: calc(100vw - 2 * var(--edge) - var(--floating-size) - 0.5rem);
   height: var(--floating-size);
   padding: 0.3125rem;
   overflow-x: auto;
@@ -499,12 +625,15 @@ main {
   scrollbar-width: none;
 }
 
-.page-bar > a {
+.page-bar > :is(a, button) {
   display: flex;
   flex: none;
   align-items: center;
+  gap: 0.375rem;
   padding: 0 1.125rem;
+  border: 0;
   border-radius: 999px;
+  background: none;
   color: hsl(var(--muted-foreground));
   font-size: 0.875rem;
   font-weight: 600;
@@ -513,12 +642,16 @@ main {
     color 150ms ease;
 }
 
-.page-bar > a[aria-current] {
+.page-bar > button {
+  cursor: pointer;
+}
+
+.page-bar > [aria-current] {
   background: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
 }
 
-.page-bar > a:focus-visible {
+.page-bar > :focus-visible {
   outline-offset: -2px;
 }
 
@@ -539,6 +672,11 @@ main {
 }
 
 .button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
   height: 2.25rem;
   padding: 0 1rem;
   border: 0;
@@ -553,6 +691,283 @@ main {
 
 .button:active {
   border-radius: 0.75rem;
+}
+
+.button.tonal {
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+
+.danger.danger {
+  background: hsl(var(--destructive) / 0.16);
+  color: hsl(var(--destructive));
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.round {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  :is(.round, .button.tonal, .new-group):hover {
+    background: hsl(var(--secondary));
+  }
+
+  .danger.danger:hover {
+    background: hsl(var(--destructive) / 0.3);
+  }
+}
+
+.corner {
+  position: fixed;
+  z-index: 10;
+  right: max(var(--edge), env(safe-area-inset-right));
+  bottom: max(var(--edge), env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--floating-size);
+  height: var(--floating-size);
+  border: 0;
+  border-radius: calc(var(--floating-size) / 2);
+  background: hsl(var(--primary));
+  box-shadow: var(--shadow);
+  color: hsl(var(--primary-foreground));
+  cursor: pointer;
+  transition: border-radius 350ms var(--spring);
+}
+
+.corner:is(:hover, :active) {
+  border-radius: 1.25rem;
+}
+
+.corner > .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* A sheet from the bottom on a phone, a panel on a wide screen. */
+.sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100dvh - 1rem);
+  margin: auto 0 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 1.75rem 1.75rem 0 0;
+  background: hsl(var(--popover));
+  box-shadow: var(--shadow);
+  color: inherit;
+}
+
+.sheet::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.sheet-body {
+  padding: 1.25rem 1.25rem max(1.25rem, env(safe-area-inset-bottom));
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.sheet-head > h2 {
+  overflow-wrap: anywhere;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.form > label,
+.label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.form > .button {
+  width: 100%;
+  height: 2.75rem;
+  border-radius: 1.375rem;
+}
+
+.form > .button:active {
+  border-radius: 0.75rem;
+}
+
+.field {
+  width: 100%;
+  height: 2.75rem;
+  margin-top: 0.375rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 1.375rem;
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+  /* iOS zooms the page into a field with smaller text. */
+  font-size: 1rem;
+}
+
+.field::placeholder {
+  color: hsl(var(--muted-foreground));
+}
+
+select.field {
+  appearance: none;
+  background: hsl(var(--muted)) url('./chevron.svg') no-repeat right 1rem center / 1.125rem;
+}
+
+.with-logo {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.375rem;
+}
+
+.with-logo > .field {
+  margin: 0;
+}
+
+.hint,
+.error {
+  color: hsl(var(--muted-foreground));
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.error {
+  color: hsl(var(--destructive));
+}
+
+.form > :is(.hint, .error):empty {
+  display: none;
+}
+
+.form > label + .hint,
+.form > label + .error {
+  margin-top: -0.5rem;
+  padding-left: 1rem;
+}
+
+.segments {
+  display: flex;
+  gap: 2px;
+}
+
+.label + .segments {
+  margin-top: 0.375rem;
+}
+
+.segments > button {
+  flex: 1;
+  min-width: 2.75rem;
+  height: 2.25rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segments > button:first-child {
+  border-top-left-radius: 1.125rem;
+  border-bottom-left-radius: 1.125rem;
+}
+
+.segments > button:last-child {
+  border-top-right-radius: 1.125rem;
+  border-bottom-right-radius: 1.125rem;
+}
+
+.segments > button[aria-pressed='true'] {
+  border-radius: 1.125rem;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 0.875rem;
+}
+
+.rows > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: hsl(var(--section));
+}
+
+.rows > li:first-child {
+  border-top-left-radius: 1.5rem;
+  border-top-right-radius: 1.5rem;
+}
+
+.rows > li:last-child {
+  border-bottom-right-radius: 1.5rem;
+  border-bottom-left-radius: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .sheet {
+    width: 24rem;
+    max-height: calc(100dvh - 3rem);
+    margin: auto var(--edge) var(--edge) auto;
+    border-radius: 1.75rem;
+  }
+
+  .sheet.beside {
+    margin: var(--top) auto auto var(--left);
+  }
+
+  .sheet.beside::backdrop {
+    background: rgb(0 0 0 / 0.2);
+  }
 }
 
 .toast-area {

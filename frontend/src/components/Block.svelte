@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Block } from '../lib/api';
   import { t } from '../lib/i18n';
+  import { shape as shapeOf } from '../lib/layout';
   import type { Live } from '../lib/live.svelte';
   import { place } from '../lib/place';
   import Figures from './Figures.svelte';
@@ -8,16 +9,16 @@
   import Network from './Network.svelte';
   import Temperature from './Temperature.svelte';
 
-  let { block, live }: { block: Block; live: Live } = $props();
+  /** The list that holds the blocks wants `li`; the edit mode has its own. */
+  let { block, live, as = 'li' }: { block: Block; live: Live; as?: 'li' | 'div' } = $props();
 
   const widget = $derived(block.widget);
-  const system = $derived(widget?.type === 'temperature' || widget?.type === 'network');
-  const shape = $derived(system ? 'chart' : widget || block.container ? 'service' : 'bookmark');
+  const shape = $derived(shapeOf(block));
   const container = $derived(live.state.containers[block.id]);
 </script>
 
-<li class="box block {shape}" style={place(block)} title={shape === 'bookmark' ? block.name : undefined}>
-  {#if !system}<Logo {block} />{/if}
+<svelte:element this={as} class="box block {shape}" style={place(block)} title={shape === 'bookmark' ? block.name : undefined}>
+  {#if shape !== 'chart'}<Logo {block} />{/if}
   <div class="text">
     <div class="name">
       {#if block.link}
@@ -39,4 +40,4 @@
       <Figures reading={live.state.readings[block.id]} />
     {/if}
   </div>
-</li>
+</svelte:element>
