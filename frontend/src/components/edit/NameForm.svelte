@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../../lib/i18n';
+  import { LONGEST_NAME } from '../../lib/layout';
   import Icon from '../Icon.svelte';
   import Sheet from '../Sheet.svelte';
 
@@ -27,7 +28,7 @@
     <label>
       {t('name')}
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="field" name="name" autocomplete="off" required pattern=".*\S.*" autofocus bind:value={text} />
+      <input class="field" name="name" autocomplete="off" required maxlength={LONGEST_NAME} pattern=".*\S.*" autofocus bind:value={text} />
     </label>
     <button class="button">{name ? t('apply') : t('add')}</button>
     {#if remove}

@@ -4,6 +4,7 @@
   import './edit.css';
   import { onMount } from 'svelte';
   import type { Area, Page } from '../../lib/api';
+  import { resizeAtOnce } from '../../lib/handle';
   import { t } from '../../lib/i18n';
   import { COLUMNS, groupHeight, refit, shape, SIZES, type Layout, type Seen } from '../../lib/layout';
   import type { Live } from '../../lib/live.svelte';
@@ -169,7 +170,7 @@
   }
 </script>
 
-<div class="edit-canvas grid-stack" bind:this={element}>
+<div class="edit-canvas grid-stack" bind:this={element} {@attach resizeAtOnce}>
   {#each page.groups as group (group.id)}
     {@const area = group[layout]}
     <section

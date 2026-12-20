@@ -4,7 +4,7 @@
   import Icon from '../Icon.svelte';
   import Logo from '../Logo.svelte';
   import Sheet from '../Sheet.svelte';
-  import { shape } from '../../lib/layout';
+  import { LONGEST_NAME, shape } from '../../lib/layout';
   import Sizes from './Sizes.svelte';
 
   export interface Change {
@@ -67,13 +67,16 @@
     asked = url;
     search = 'running';
     const found = await propose(url);
+    // The length of the field stops only who writes in it. The server refuses
+    // the half of an emoji that the cut may leave.
+    const title = found.name?.slice(0, LONGEST_NAME).replace(/[\uD800-\uDBFF]$/, '').trim() ?? '';
     if (asked !== url) return;
     search = found.name || found.icon ? undefined : 'empty';
     // It may answer the next time.
     if (search === 'empty') asked = '';
-    if (!name || name === proposed.name) name = found.name ?? '';
+    if (!name || name === proposed.name) name = title;
     if (!icon || icon === proposed.icon) icon = found.icon ?? '';
-    proposed = { name: found.name ?? '', icon: found.icon ?? '' };
+    proposed = { name: title, icon: found.icon ?? '' };
   }
 
   function apply(event: SubmitEvent) {
@@ -117,7 +120,7 @@
     </p>
     <label>
       {t('name')}
-      <input class="field" name="name" autocomplete="off" required pattern=".*\S.*" bind:value={name} />
+      <input class="field" name="name" autocomplete="off" required maxlength={LONGEST_NAME} pattern=".*\S.*" bind:value={name} />
     </label>
     <label>
       {t('logo-address')}

@@ -104,11 +104,12 @@ The accent colours only selected or emphasised elements, never a surface.
   ([ADR 0004](adr/0004-session-in-a-header.md)). Five wrong attempts block every
   login for 15 minutes.
 - **Moving and resizing**: a block is dragged from anywhere, a group from its
-  title, both resized from the corner. On a touch screen the finger is held for
-  0.3 seconds first, so a swipe still scrolls. With the keyboard, arrows move the
-  selected block and Shift with the arrows resizes it. A group grows with its
-  blocks ([ADR 0003](adr/0003-gridstack-only-while-editing.md)). When a group
-  gets narrower, only the blocks that no longer fit move.
+  title, both resized from the corner. On a touch screen a block is held
+  for 0.3 seconds before it moves, so a swipe still scrolls; the corner resizes at
+  once. With the keyboard, arrows move the selected block and Shift with the
+  arrows resizes it. A group grows with its blocks
+  ([ADR 0003](adr/0003-gridstack-only-while-editing.md)). When a group gets
+  narrower, only the blocks that no longer fit move.
 - **Toolbar**: a click on a block shows edit, size and remove.
 - **Two layouts**: a button switches between the computer's and the phone's. A
   new block, or one that changes group, gets the first free place in the layout
@@ -117,6 +118,10 @@ The accent colours only selected or emphasised elements, never a surface.
   link and proposes its title and logo; both can be changed. Another link
   replaces what was proposed, not what was written by hand.
 - **Groups and pages**: added, renamed and removed. The last page stays.
+- **Long names and many pages**: the forms accept 60 characters, two lines of the
+  page's title on a phone. A longer name, as `desk.json` may hold, is shortened on
+  the screen. The bar of the pages scrolls, also with the mouse wheel, and shows
+  the open one.
 - **Saving**: nothing changes until Save. Leaving with changes asks first. If
   another device saved in the meantime the save is refused, and the new version
   has to be loaded. A save repeated after a lost answer is accepted. Open pages
