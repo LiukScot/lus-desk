@@ -82,13 +82,20 @@ impl Live {
         // Before the pages hear of it: they ask for it at once.
         let desk = Arc::new(desk);
         *self.desk.lock().expect("desk") = desk.clone();
+        let mut new = false;
         self.state.send_modify(|state| {
             let ids: HashSet<&str> = desk.blocks().map(|block| block.id.as_str()).collect();
             state.readings.retain(|id, _| ids.contains(id.as_str()));
             state.containers.retain(|id, _| ids.contains(id.as_str()));
             state.revision = desk.revision();
+            new = desk
+                .blocks()
+                .any(|block| block.widget.is_some() && !state.readings.contains_key(&block.id));
         });
-        self.changed.iter().for_each(Notify::notify_one);
+        // A move or a rename does not read every service again.
+        if new {
+            self.changed.iter().for_each(Notify::notify_one);
+        }
     }
 
     pub fn watch(&self) -> (watch::Receiver<State>, broadcast::Receiver<Sample>) {
@@ -394,6 +401,14 @@ mod tests {
         };
         timeout(LIMIT, visited(1)).await.expect("first reading");
         live.replace(live.desk().as_ref().clone());
+        // This wait watches for a reading that must not happen.
+        sleep(Duration::from_millis(100)).await;
+        assert_eq!(visits.load(Ordering::SeqCst), 1, "nothing new to read");
+        let mut desk = live.desk().as_ref().clone();
+        let block = desk.pages[0].groups[0].blocks.remove(0);
+        live.replace(desk.clone());
+        desk.pages[0].groups[0].blocks.push(block);
+        live.replace(desk);
         timeout(LIMIT, visited(2))
             .await
             .expect("read again before the next round");
