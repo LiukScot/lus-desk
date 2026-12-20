@@ -119,8 +119,8 @@ The accent colours only selected or emphasised elements, never a surface.
   arrows resizes it. A group grows with its blocks
   ([ADR 0003](adr/0003-gridstack-only-while-editing.md)). When a group gets
   narrower, only the blocks that no longer fit move.
-- **Toolbar**: a click on a block shows edit and remove. Its size is chosen in
-  its form, or dragged from its corner.
+- **Toolbar**: a click on a block shows edit and remove. Its size changes only
+  from its corner, or with Shift and the arrows.
 - **Two layouts**: a button switches between the computer's and the phone's,
   which is drawn as wide as the page shows it on that screen, and on a computer
   as wide as an iPhone 15 (393 pixels). A new block, or one that

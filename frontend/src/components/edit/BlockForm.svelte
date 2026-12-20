@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { propose, type Area, type Block, type Group, type Reading } from '../../lib/api';
+  import { propose, type Block, type Group, type Reading } from '../../lib/api';
   import { t } from '../../lib/i18n';
   import Icon from '../Icon.svelte';
   import Logo from '../Logo.svelte';
@@ -7,39 +7,34 @@
   import { LONGEST_NAME, shape } from '../../lib/layout';
   import { later, TYPING } from '../../lib/later';
   import FigureList from './FigureList.svelte';
-  import Sizes from './Sizes.svelte';
 
   export interface Change {
     name: string;
     link?: string;
     icon?: string;
     group: string;
-    size?: [w: number, h: number];
     figures?: string[];
   }
   interface Props {
     /** None for a new bookmark. */
     block?: Block;
-    area?: Area;
     /** What the block's service last answered. */
     reading?: Reading;
     group: Group;
     groups: Group[];
-    /** The columns of a group in the layout shown. */
-    columns: (group: Group) => number;
     beside?: DOMRect;
     onclose: () => void;
     /** For a block, after each change, and after each pause in the typing. */
     onapply: (change: Change) => void;
     onremove?: () => void;
   }
-  let { block, area, reading, group, groups, columns, beside, onclose, onapply, onremove }: Props = $props();
+  let { block, reading, group, groups, beside, onclose, onapply, onremove }: Props = $props();
 
   // The form is made again for each block, so the first values are the right ones.
-  // It keeps the block, its size and the callback it was made with: the last
-  // typing is sent as it closes, when the block may be gone.
+  // It keeps the block and the callback it was made with: the last typing is
+  // sent as it closes, when the block may be gone.
   /* svelte-ignore state_referenced_locally */
-  const [mine, placed, send] = [block, area, onapply];
+  const [mine, send] = [block, onapply];
   /* svelte-ignore state_referenced_locally */
   let name = $state(block?.name ?? '');
   /* svelte-ignore state_referenced_locally */
@@ -48,8 +43,6 @@
   let icon = $state(block?.icon ?? '');
   /* svelte-ignore state_referenced_locally */
   let chosen = $state(group.id);
-  /* svelte-ignore state_referenced_locally */
-  let size = $state(area);
   /* svelte-ignore state_referenced_locally */
   let figures = $state(block?.figures);
   /** A choice only when the service gives more than the usual figures. */
@@ -62,7 +55,6 @@
   let proposed = { name: '', icon: '' };
 
   const bookmark = !mine || shape(mine) === 'bookmark';
-  const target = $derived(groups.find(({ id }) => id === chosen) ?? group);
 
   function address(text: string): string | undefined {
     const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`;
@@ -101,9 +93,7 @@
     const logo = icon.trim() ? address(icon.trim()) : undefined;
     wrongLogo = icon.trim() !== '' && !logo;
     if (wrong || wrongLogo || !name.trim() || (bookmark && !url)) return undefined;
-    const resized = size && placed && (size.w !== placed.w || size.h !== placed.h);
-    const next = { name: name.trim(), link: url, icon: logo, group: chosen, figures };
-    return resized ? { ...next, size: [size!.w, size!.h] } : next;
+    return { name: name.trim(), link: url, icon: logo, group: chosen, figures };
   }
 
   const typing = later(() => {
@@ -116,8 +106,7 @@
       next.link === mine.link &&
       next.icon === mine.icon &&
       String(next.figures) === String(mine.figures) &&
-      next.group === home?.id &&
-      !next.size;
+      next.group === home?.id;
     if (!same) send(next);
   }, TYPING);
   $effect(() => typing.flush);
@@ -191,15 +180,6 @@
       </span>
     </label>
     <p id="logo-note" class={wrongLogo ? 'error' : 'hint'} role="status">{t(wrongLogo ? 'wrong-link' : 'logo-hint')}</p>
-    {#if block && size}
-      <div>
-        <span class="label">{t('size')}</span>
-        <Sizes {block} area={size} columns={columns(target)} onchoose={(w, h) => {
-            size = { ...size!, w, h };
-            now();
-          }} />
-      </div>
-    {/if}
     {#if offered.length}
       <FigureList
         figures={offered}

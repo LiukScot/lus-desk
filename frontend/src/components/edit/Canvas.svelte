@@ -6,7 +6,7 @@
   import type { Area, Page } from '../../lib/api';
   import { resizeAtOnce } from '../../lib/handle';
   import { t } from '../../lib/i18n';
-  import { COLUMNS, groupHeight, refit, shape, SIZES, type Layout, type Seen } from '../../lib/layout';
+  import { COLUMNS, groupHeight, refit, shape, SMALLEST, type Layout, type Seen } from '../../lib/layout';
   import type { Live } from '../../lib/live.svelte';
   import Block from '../Block.svelte';
   import Icon from '../Icon.svelte';
@@ -132,7 +132,7 @@
     return undefined;
   }
 
-  export function setSize(id: string, w: number, h: number) {
+  function setSize(id: string, w: number, h: number) {
     const found = find(id);
     if (!found) return;
     found.grid.update(found.block.el!, { w, h });
@@ -196,7 +196,7 @@
         <div class="edit-blocks grid-stack" data-columns={area.w}>
           {#each group.blocks as block (block.id)}
             {@const place = block[layout]}
-            {@const [minW, minH] = SIZES[shape(block)][0]!}
+            {@const [minW, minH] = SMALLEST[shape(block)]}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
               class="grid-stack-item edit-block"

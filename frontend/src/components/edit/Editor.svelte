@@ -60,7 +60,6 @@
   let asking = $state(false);
   let saving = $state<Promise<void>>();
   let stage = $state<HTMLElement>();
-  let canvas = $state<Canvas>();
 
   const view = $derived.by(() => {
     void [drawn, placed];
@@ -141,7 +140,7 @@
   const rename = (item: { name: string }) => (name: string) => update(() => (item.name = name));
   const changeOf = (block: Block) => (change: Change) => applyBlock(block, change);
 
-  function applyBlock(block: Block, { name, link, icon, group: to, size, figures }: Change) {
+  function applyBlock(block: Block, { name, link, icon, group: to, figures }: Change) {
     const home = pages.find(({ groups }) => groups.some(({ blocks }) => blocks.includes(block)));
     // Removed while its form waited for the end of the typing.
     if (!home) return;
@@ -151,8 +150,6 @@
       const target = home.groups.find(({ id }) => id === to);
       if (target) moveBlock(home, block.id, target);
     });
-    // After the new canvas is on the screen: it moves the neighbours away.
-    if (size) setTimeout(() => canvas?.setSize(block.id, ...size));
   }
 
   function addBookmark({ name, link, icon, group: to }: Change) {
@@ -218,7 +215,6 @@
     <div class="stage {layout}" bind:this={stage}>
       {#key `${drawn} ${page.id} ${layout}`}
         <Canvas
-          bind:this={canvas}
           {page}
           {layout}
           {live}
@@ -295,11 +291,9 @@
   {@const { block, group } = view}
   <BlockForm
     {block}
-    area={block[layout]}
     reading={live.state.readings[block.id]}
     {group}
     groups={page!.groups}
-    columns={(group) => group[layout].w}
     beside={open.beside}
     onclose={() => (open = undefined)}
     onapply={changeOf(block)}
@@ -310,7 +304,6 @@
   <BlockForm
     group={page!.groups.find((group) => group.id === id)!}
     groups={page!.groups}
-    columns={(group) => group[layout].w}
     beside={open.beside}
     onclose={() => (open = undefined)}
     onapply={addBookmark}

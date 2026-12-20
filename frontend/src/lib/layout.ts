@@ -15,29 +15,11 @@ export function shape({ widget, container }: Block): Shape {
   return widget || container ? 'service' : 'bookmark';
 }
 
-/** The sizes offered for a block, the smallest it can have first. */
-export const SIZES: Record<Shape, [w: number, h: number][]> = {
-  bookmark: [
-    [1, 1],
-    [2, 1],
-    [3, 1],
-    [2, 2],
-    [3, 3]
-  ],
-  service: [
-    [2, 1],
-    [3, 1],
-    [4, 1],
-    [4, 2]
-  ],
-  chart: [
-    [1, 1],
-    [2, 1],
-    [2, 2],
-    [3, 2],
-    [4, 2],
-    [6, 3]
-  ]
+/** The smallest size of a block, which a new one also gets. */
+export const SMALLEST: Record<Shape, [w: number, h: number]> = {
+  bookmark: [1, 1],
+  service: [2, 1],
+  chart: [1, 1]
 };
 
 const overlap = (a: Area, b: Area) =>
@@ -96,7 +78,7 @@ function keepRoom(page: Page, layout: Layout, change: () => void) {
 const LAYOUTS: Layout[] = ['desktop', 'phone'];
 
 export function addBlock(page: Page, group: Group, block: Omit<Block, Layout>) {
-  const [w, h] = SIZES[shape(block as Block)][0]!;
+  const [w, h] = SMALLEST[shape(block as Block)];
   const place = (layout: Layout) => firstFree(group.blocks.map((b) => b[layout]), group[layout].w, w, h);
   const placed: Block = { ...block, desktop: place('desktop'), phone: place('phone') };
   keepRoom(page, 'desktop', () => keepRoom(page, 'phone', () => group.blocks.push(placed)));

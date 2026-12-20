@@ -392,16 +392,16 @@ it('enlarges, renames, moves and removes', async () => {
   await open();
   await editing();
   find('.edit-block').click();
-  await press('Edit Router');
   // A bookmark can be wide: it does not become a square.
-  await press('3×1');
+  key('ArrowRight', true);
+  key('ArrowRight', true);
   await until(() => expect(find('.edit-block').getAttribute('gs-w')).toBe('3'));
   expect(find('.edit-block').getAttribute('gs-h') ?? '1').toBe('1');
-  await press('2×2');
+  key('ArrowLeft', true);
+  key('ArrowDown', true);
   await until(() => expect(find('.edit-block').getAttribute('gs-h')).toBe('2'));
   // The group grows with it.
   await until(() => expect(find('.edit-group').getAttribute('gs-h')).toBe('10'));
-  await press('Close');
 
   await press('New group');
   type('name', 'Altro');
