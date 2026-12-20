@@ -21,9 +21,10 @@ back by hand after a mistake.
 
 The cost:
 
-- A mistake is saved at once. Removing a group, or a widget block with the
-  settings only `desk.json` holds, can be undone only from
-  `desk.previous.json`, and only before the next change.
+- A mistake is saved at once. A removed block is not lost: it goes, whole, to
+  the hidden blocks, from which the page puts it back. Other mistakes, such as a
+  wrong name or a moved group, are undone by hand or from `desk.previous.json`,
+  and only before the next change.
 - A page open on another screen shows each step of a rearrangement.
 - One request per change instead of one per session.
 

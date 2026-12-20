@@ -289,6 +289,10 @@ fn public(desk: &Desk) -> Value {
     for (block, shown) in desk.blocks().zip(blocks) {
         hide(block, shown);
     }
+    let hidden = value["hidden"].as_array_mut().into_iter().flatten();
+    for (block, shown) in desk.hidden.iter().zip(hidden) {
+        hide(block, shown);
+    }
     value
 }
 
@@ -396,6 +400,53 @@ mod tests {
         assert!(!login.headers().contains_key(header::SET_COOKIE));
         let body = body(login).await;
         body["session"].as_str().expect("text").into()
+    }
+
+    #[tokio::test]
+    async fn a_block_left_out_is_hidden_whole_and_comes_back_whole() {
+        let folder = tempfile::tempdir().expect("folder");
+        let app = app_in(folder.path().into(), Some(PASSWORD.into()));
+        let session = enter(&app).await;
+        let get = ("GET", "/api/desk");
+        let read = async || body(send(&app, get, "", &session, &json!({})).await).await;
+        let file = || std::fs::read_to_string(folder.path().join("desk.json")).expect("file");
+
+        let mut desk = read().await;
+        let blocks = desk["pages"][0]["groups"][0]["blocks"].take();
+        desk["pages"][0]["groups"][0]["blocks"] = json!([blocks[1]]);
+        assert_eq!(
+            send(&app, SAVE, PAGE, &session, &desk).await.status(),
+            StatusCode::OK
+        );
+        assert!(
+            file().contains("SECRET_KEY"),
+            "the hidden widget stays whole"
+        );
+        let text = read().await.to_string();
+        assert!(
+            !text.contains("SECRET_KEY")
+                && !text.contains("secret-address")
+                && !text.contains("secret-name")
+        );
+
+        let mut desk = read().await;
+        assert_eq!(desk["hidden"][0]["id"], "immich");
+        let back = std::mem::replace(&mut desk["hidden"], json!([]))[0].clone();
+        let shown = desk["pages"][0]["groups"][0]["blocks"]
+            .as_array_mut()
+            .expect("blocks");
+        shown.push(back);
+        assert_eq!(
+            send(&app, SAVE, PAGE, &session, &desk).await.status(),
+            StatusCode::OK
+        );
+        let saved = Desk::parse(&file()).expect("desk");
+        assert!(saved.hidden.is_empty());
+        let immich = saved
+            .blocks()
+            .find(|b| b.id == "immich")
+            .expect("back on the page");
+        assert!(json!(immich.widget).to_string().contains("SECRET_KEY"));
     }
 
     #[tokio::test]

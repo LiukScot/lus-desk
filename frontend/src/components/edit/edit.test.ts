@@ -26,6 +26,7 @@ let server: {
   editing: string;
   revision: string;
   pages: object[];
+  hidden: object[];
   /** What the last request for the desk carried. */
   session: string | null;
   answers: Record<string, () => Response | Promise<Response>>;
@@ -72,13 +73,13 @@ const entered = () => Response.json({ session: 's1' });
 const refuse = (status: number, body: object) => () => Response.json(body, { status });
 
 async function open(editing = 'open', pages = start()) {
-  server = { editing, session: null, revision: 'r1', pages, answers: { '/api/login': entered }, asked: [] };
+  server = { editing, session: null, revision: 'r1', pages, hidden: [], answers: { '/api/login': entered }, asked: [] };
   vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
     const session = new Headers(init?.headers).get('X-Lus-Desk-Session');
     if (path === '/api/desk' && !init?.method) {
-      const { editing, revision, pages } = server;
+      const { editing, revision, pages, hidden } = server;
       server.session = session;
-      return Response.json({ editing, revision, pages });
+      return Response.json({ editing, revision, pages, hidden });
     }
     server.asked.push({ path, session, body: init?.body ? JSON.parse(init.body as string) : undefined });
     const answer = server.answers[path];
@@ -251,6 +252,35 @@ it('gives a new block no id of a removed one', async () => {
   await until_saved((body) => expect(body.pages[0].groups[0].blocks).toMatchObject([{ id: 'router-2', name: 'Router' }]));
 });
 
+it('hides a removed block and puts it back whole in the group chosen', async () => {
+  await open();
+  await editing();
+  find('.edit-block').click();
+  await press('Remove Router');
+  await until_saved((body) => expect(body.hidden).toMatchObject([{ id: 'router', link: 'http://router/' }]));
+  expect(saved().pages[0].groups[0].blocks).toEqual([]);
+  // One group: it goes there at once.
+  await press('Hidden (1)');
+  await press('Put back');
+  await until_saved((body) => expect(body.pages[0].groups[0].blocks).toMatchObject([{ id: 'router' }]));
+  await press('Hidden (0)');
+  expect(find('.sheet').textContent).toContain('waits here');
+  await press('Close');
+  // A block put back is the selected one.
+  await press('Remove Router');
+  await press('New group');
+  type('name', 'Altro');
+  enter();
+  await press('Hidden (1)');
+  await press('Put back');
+  // Two groups: it asks which one.
+  await press('In Altro');
+  await until_saved((body) => expect(body.hidden).toEqual([]));
+  const [, altro] = saved().pages[0].groups;
+  expect(altro.blocks).toMatchObject([{ id: 'router', link: 'http://router/' }]);
+  expect(button('Hidden (0)')).toBeTruthy();
+});
+
 it('closes a form with a press outside, not with a selection that ends there', async () => {
   await open();
   await editing();
@@ -319,16 +349,17 @@ it('sends the last typing to the item it was typed for', async () => {
   await press('Add');
   await press('Edit Città');
   type('name', 'Paese');
-  await press('Remove the page and its groups');
+  await press('Remove the page and hide its blocks');
   find('.edit-block').click();
   await press('Edit Router');
   type('name', 'Modem');
   await press('Remove the block');
   await press('Edit Rete');
   type('name', 'Cavi');
-  await press('Remove the group and its blocks');
+  await press('Remove the group and hide its blocks');
   await until(() => expect(find('.edit-state').textContent).toContain('Saved'));
   expect(saved().pages).toEqual([{ id: 'casa', name: 'Casa', groups: [] }]);
+  expect(saved().hidden).toMatchObject([{ id: 'router', name: 'Modem' }]);
 });
 
 it('saves the last typing before leaving, after the save on its way', async () => {
@@ -415,7 +446,7 @@ it('enlarges, renames, moves and removes', async () => {
   select.dispatchEvent(new Event('change', { bubbles: true }));
   enter();
   await press('Edit Rete');
-  await press('Remove the group and its blocks');
+  await press('Remove the group and hide its blocks');
   await until_saved((body) =>
     expect(body.pages[0].groups).toMatchObject([
       { id: 'altro', blocks: [{ id: 'router', name: 'Modem', desktop: { x: 0, y: 0, w: 2, h: 2 } }] }
@@ -448,10 +479,10 @@ it('adds, renames and removes pages', async () => {
   enter();
   await press('Casa');
   await press('Edit Casa');
-  await press('Remove the page and its groups');
+  await press('Remove the page and hide its blocks');
   await press('Edit Paese');
   // The last page cannot be removed.
-  expect(button('Remove the page and its groups')).toBeUndefined();
+  expect(button('Remove the page and hide its blocks')).toBeUndefined();
   await press('Close');
   await until_saved((body) => expect(body.pages).toEqual([{ id: 'citta', name: 'Paese', groups: [] }]));
 });

@@ -20,6 +20,9 @@ const PHONE_COLUMNS: u32 = 4;
 pub struct Desk {
     pub version: u32,
     pub pages: Vec<Page>,
+    /// Blocks taken off the pages in edit mode, whole, to be put back.
+    #[serde(default)]
+    pub hidden: Vec<Block>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,6 +179,8 @@ pub enum NetworkUnit {
 #[derive(Debug, Deserialize)]
 pub struct Arrangement {
     pub pages: Vec<ArrangedPage>,
+    #[serde(default)]
+    pub hidden: Vec<ArrangedBlock>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,7 +200,7 @@ struct ArrangedGroup {
 }
 
 #[derive(Debug, Deserialize)]
-struct ArrangedBlock {
+pub struct ArrangedBlock {
     id: String,
     name: String,
     desktop: Area,
@@ -230,6 +235,7 @@ impl Desk {
         Desk {
             version: VERSION,
             pages: Vec::new(),
+            hidden: Vec::new(),
         }
     }
 
@@ -260,9 +266,15 @@ impl Desk {
     }
 
     /// The new desk: the arrangement, with the widget and the container each
-    /// block already had. A block with a new id is a bookmark.
+    /// block already had, on a page or hidden. A block with a new id is a
+    /// bookmark. No block is ever deleted: one the arrangement leaves out goes
+    /// first among the hidden ones.
     pub fn arranged(&self, new: Arrangement) -> Result<Desk, String> {
-        let old: HashMap<&str, &Block> = self.blocks().map(|b| (b.id.as_str(), b)).collect();
+        let old: HashMap<&str, &Block> = self
+            .blocks()
+            .chain(&self.hidden)
+            .map(|b| (b.id.as_str(), b))
+            .collect();
         let block = |new: ArrangedBlock| {
             let old = old.get(new.id.as_str());
             Block {
@@ -290,9 +302,26 @@ impl Desk {
             name: new.name,
             groups: new.groups.into_iter().map(group).collect(),
         });
+        let pages: Vec<Page> = pages.collect();
+        let mut hidden: Vec<Block> = new.hidden.into_iter().map(block).collect();
+        let kept: HashSet<&str> = pages
+            .iter()
+            .flat_map(|page| &page.groups)
+            .flat_map(|group| &group.blocks)
+            .chain(&hidden)
+            .map(|block| block.id.as_str())
+            .collect();
+        let left: Vec<Block> = self
+            .blocks()
+            .chain(&self.hidden)
+            .filter(|block| !kept.contains(block.id.as_str()))
+            .cloned()
+            .collect();
+        hidden.splice(0..0, left);
         let desk = Desk {
             version: VERSION,
-            pages: pages.collect(),
+            pages,
+            hidden,
         };
         desk.check()?;
         Ok(desk)
@@ -329,27 +358,37 @@ impl Desk {
                 fits(&group.id, group.phone, PHONE_COLUMNS)?;
                 for block in &group.blocks {
                     new_id(&block.id)?;
-                    fits(&block.id, block.desktop, group.desktop.w)?;
-                    fits(&block.id, block.phone, group.phone.w)?;
-                    figures(&block.id, block.figures.as_deref().unwrap_or_default())?;
-                    let service = block.widget.as_ref().and_then(Widget::url);
-                    for url in [&block.link, &block.icon, &block.icon_light]
-                        .into_iter()
-                        .flatten()
-                        .chain(service)
-                    {
-                        if !matches!(url.scheme(), "http" | "https") {
-                            return Err(format!(
-                                "\"{}\" has an address that does not start with http or https",
-                                block.id
-                            ));
-                        }
-                    }
+                    checked(block, group.desktop.w, group.phone.w)?;
                 }
             }
         }
+        for block in &self.hidden {
+            new_id(&block.id)?;
+            checked(block, DESKTOP_COLUMNS, PHONE_COLUMNS)?;
+        }
         Ok(())
     }
+}
+
+/// A block fits the columns it has and has only web addresses.
+fn checked(block: &Block, desktop: u32, phone: u32) -> Result<(), String> {
+    fits(&block.id, block.desktop, desktop)?;
+    fits(&block.id, block.phone, phone)?;
+    figures(&block.id, block.figures.as_deref().unwrap_or_default())?;
+    let service = block.widget.as_ref().and_then(Widget::url);
+    for url in [&block.link, &block.icon, &block.icon_light]
+        .into_iter()
+        .flatten()
+        .chain(service)
+    {
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(format!(
+                "\"{}\" has an address that does not start with http or https",
+                block.id
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn figures(id: &str, labels: &[String]) -> Result<(), String> {

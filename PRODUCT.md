@@ -121,6 +121,15 @@ The accent colours only selected or emphasised elements, never a surface.
   narrower, only the blocks that no longer fit move.
 - **Toolbar**: a click on a block shows edit and remove. Its size changes only
   from its corner, or with Shift and the arrows.
+- **Hidden blocks**: no block is ever deleted. A removed block, and the blocks of
+  a removed group or page, go to the hidden ones, whole: widget, figures, logo
+  and size. "Hidden (n)" in the bottom bar lists them in a sheet; Put back asks
+  for a group of the page in front when it has more than one, and the block
+  takes the first free place there with its size. The server keeps them in the
+  `hidden` list of `desk.json` and reads no service for them; a block put back is
+  read at once. The bottom bar holds the saving state, "Hidden (n)", "PC view"
+  or "Mobile view", and Done as a check icon; on a phone the saving state is an
+  icon only, and the buttons keep their own width.
 - **Two layouts**: a button switches between the computer's and the phone's,
   which is drawn as wide as the page shows it on that screen, and on a computer
   as wide as an iPhone 15 (393 pixels). A new block, or one that
@@ -129,7 +138,8 @@ The accent colours only selected or emphasised elements, never a surface.
 - **Bookmarks**: the `+` of a group adds one. The server reads the page at the
   link and proposes its title and logo; both can be changed. Another link
   replaces what was proposed, not what was written by hand.
-- **Groups and pages**: added, renamed and removed. The last page stays.
+- **Groups and pages**: added, renamed and removed; their blocks go to the
+  hidden ones. The last page stays.
 - **Long names and many pages**: the forms accept 60 characters, two lines of the
   page's title on a phone. A longer name, as `desk.json` may hold, is shortened on
   the screen. The bar of the pages scrolls, also with the mouse wheel, and shows
@@ -195,6 +205,10 @@ Left out: more than one account, access from the internet, a phone app, alerts.
   the service gives more than the first ones. The figures that do not fit are on
   pages, shown by dots in the block's top right corner, which take no line.
 - On a computer, the phone layout in edit mode is as wide as an iPhone 15.
+- Removing a block hides it: every block stays available to be put back, as in
+  the widget gallery of iOS, and cannot be deleted from the page. The list opens
+  from a button in the bottom bar. An area always shown at the bottom of the
+  edit page, and the list inside the `+` of a group, were discarded.
 
 ## Limits
 

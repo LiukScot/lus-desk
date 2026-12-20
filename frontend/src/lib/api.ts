@@ -45,6 +45,8 @@ export interface Page {
 
 export interface Desk {
   pages: Page[];
+  /** Blocks taken off the pages, whole, to be put back. */
+  hidden: Block[];
   /** Changes with the content of the desk. */
   revision: string;
   /** The name of the computer, once Glances has told it. */
@@ -139,9 +141,13 @@ export type SaveProblem = 'signed-out' | 'conflict' | 'failed' | { detail: strin
 
 /** Saves the pages over the desk at `revision`. Answers the new revision, which
  * the next save sends. */
-export async function saveDesk(revision: string, pages: Page[]): Promise<{ revision: string } | SaveProblem> {
+export async function saveDesk(
+  revision: string,
+  pages: Page[],
+  hidden: Block[]
+): Promise<{ revision: string } | SaveProblem> {
   try {
-    const response = await send('PUT', '/api/desk', { revision, pages });
+    const response = await send('PUT', '/api/desk', { revision, pages, hidden });
     if (response.ok) return (await response.json()) as { revision: string };
     if (response.status === 401) return 'signed-out';
     if (response.status === 409) return 'conflict';

@@ -45,6 +45,8 @@ pub struct Live {
     history: Mutex<History>,
     hostname: OnceLock<String>,
     opened: [Notify; 2],
+    /// A block put back on a page is read at once, not at the next round.
+    changed: [Notify; 2],
 }
 
 impl Live {
@@ -68,6 +70,7 @@ impl Live {
             history: Mutex::default(),
             hostname: OnceLock::new(),
             opened: Default::default(),
+            changed: Default::default(),
         })
     }
 
@@ -85,6 +88,7 @@ impl Live {
             state.containers.retain(|id, _| ids.contains(id.as_str()));
             state.revision = desk.revision();
         });
+        self.changed.iter().for_each(Notify::notify_one);
     }
 
     pub fn watch(&self) -> (watch::Receiver<State>, broadcast::Receiver<Sample>) {
@@ -131,7 +135,10 @@ impl Live {
                 self.opened[opened].notified().await;
             }
             read().await;
-            sleep(interval).await;
+            tokio::select! {
+                () = sleep(interval) => {}
+                () = self.changed[opened].notified() => {}
+            }
         }
     }
 
@@ -363,5 +370,32 @@ mod tests {
         let closed = visits.load(Ordering::SeqCst);
         sleep(SHORT * 20).await;
         assert_eq!(visits.load(Ordering::SeqCst), closed);
+    }
+
+    #[tokio::test]
+    async fn a_changed_desk_is_read_at_once() {
+        let visits = Arc::new(AtomicUsize::new(0));
+        let address = serve(visits.clone()).await;
+        let live = live(&address, &address);
+        let _page = live.watch();
+        let reader = live.clone();
+        tokio::spawn(async move {
+            reader
+                .while_open(0, LIMIT * 10, || reader.read_services())
+                .await;
+        });
+        let visited = |count| {
+            let visits = visits.clone();
+            async move {
+                while visits.load(Ordering::SeqCst) < count {
+                    sleep(Duration::from_millis(5)).await;
+                }
+            }
+        };
+        timeout(LIMIT, visited(1)).await.expect("first reading");
+        live.replace(live.desk().as_ref().clone());
+        timeout(LIMIT, visited(2))
+            .await
+            .expect("read again before the next round");
     }
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { saveDesk, type Block, type Desk, type SaveProblem } from '../../lib/api';
+  import { saveDesk, type Block, type Desk, type Group, type SaveProblem } from '../../lib/api';
   import { bar } from '../../lib/bar';
   import { t } from '../../lib/i18n';
   import {
@@ -22,6 +22,7 @@
   import Sheet from '../Sheet.svelte';
   import BlockForm, { type Change } from './BlockForm.svelte';
   import Canvas from './Canvas.svelte';
+  import Hidden from './Hidden.svelte';
   import NameForm from './NameForm.svelte';
 
   interface Props {
@@ -35,15 +36,18 @@
 
   type Open =
     | { form: 'block' | 'group' | 'new-block'; id: string; beside?: DOMRect }
-    | { form: 'page' | 'new-page' | 'new-group' | 'discard' };
+    | { form: 'page' | 'new-page' | 'new-group' | 'discard' | 'hidden' };
 
   // The dragging library moves the elements itself. The pages are plain data
   // it writes to, and the canvas is drawn again only when `drawn` grows.
   /* svelte-ignore state_referenced_locally */
   const pages = structuredClone(desk.pages);
+  /* svelte-ignore state_referenced_locally */
+  const hidden = structuredClone(desk.hidden);
+  const snapshot = () => JSON.stringify({ pages: sorted(pages), hidden });
   /** What the server has. */
   // svelte-ignore state_referenced_locally
-  let saved = $state(JSON.stringify(sorted(pages)));
+  let saved = $state(snapshot());
   // svelte-ignore state_referenced_locally
   let revision = desk.revision;
   let drawn = $state(0);
@@ -68,7 +72,7 @@
     const block = group?.blocks.find(({ id }) => id === selected);
     // Names apart: Svelte takes a page that is the same object as not changed.
     const tabs = pages.map(({ id, name }) => ({ id, name }));
-    return { tabs, page, name: page?.name, group, block, changed: JSON.stringify(sorted(pages)) !== saved };
+    return { tabs, page, name: page?.name, group, block, hidden: hidden.length, changed: snapshot() !== saved };
   });
   const page = $derived(view.page);
 
@@ -87,12 +91,11 @@
    * to be cleared. */
   async function store() {
     if (saving || problem) return;
-    const now = sorted(pages);
-    const text = JSON.stringify(now);
+    const text = snapshot();
     if (text === saved) return;
     let done = () => {};
     saving = new Promise((resolve) => (done = resolve));
-    const answer = await saveDesk(revision, now);
+    const answer = await saveDesk(revision, sorted(pages), hidden);
     if (typeof answer === 'object' && 'revision' in answer) {
       revision = answer.revision;
       saved = text;
@@ -129,7 +132,24 @@
     return { right, x: right ? x + inner.w : x, y: outer.y / 4 + 0.5 + inner.y };
   });
 
-  const idFor = (name: string) => newId(name, [...pages, ...desk.pages]);
+  const idFor = (name: string) => newId(name, [...pages, ...desk.pages], [...hidden, ...desk.hidden]);
+
+  /** Nothing is deleted: what leaves the pages waits among the hidden blocks. */
+  function hide(blocks: Block[], remove: () => void) {
+    draw(() => {
+      hidden.unshift(...blocks);
+      remove();
+    });
+  }
+
+  function putBack(block: Block, group: Group) {
+    draw(() => {
+      hidden.splice(hidden.indexOf(block), 1);
+      addBlock(page!, group, block);
+    });
+    selected = block.id;
+    setTimeout(() => find(block.id)?.scrollIntoView({ block: 'center' }));
+  }
 
   function choose(id: string) {
     selected = selected === id ? undefined : id;
@@ -141,14 +161,13 @@
   const changeOf = (block: Block) => (change: Change) => applyBlock(block, change);
 
   function applyBlock(block: Block, { name, link, icon, group: to, figures }: Change) {
+    // Hidden while its form waited for the end of the typing: it has no home.
     const home = pages.find(({ groups }) => groups.some(({ blocks }) => blocks.includes(block)));
-    // Removed while its form waited for the end of the typing.
-    if (!home) return;
     update(() => {
       if (icon !== block.icon) delete block.icon_light;
       Object.assign(block, { name, link, icon, figures });
-      const target = home.groups.find(({ id }) => id === to);
-      if (target) moveBlock(home, block.id, target);
+      const target = home?.groups.find(({ id }) => id === to);
+      if (home && target) moveBlock(home, block.id, target);
     });
   }
 
@@ -167,7 +186,11 @@
   }
 
   function removePage() {
-    draw(() => pages.splice(pages.indexOf(page!), 1));
+    const gone = page!;
+    hide(
+      gone.groups.flatMap(({ blocks }) => blocks),
+      () => pages.splice(pages.indexOf(gone), 1)
+    );
     current = pages[0]?.id;
   }
 
@@ -239,7 +262,7 @@
           <button
             class="round danger"
             aria-label={t('remove-item', view.block.name)}
-            onclick={() => draw(() => removeBlock(page!, id))}
+            onclick={() => hide([view.block!], () => removeBlock(page!, id))}
           >
             <Icon name="trash" />
           </button>
@@ -266,8 +289,11 @@
     </div>
   {/if}
   <p class="edit-state" role="status">
-    {#if problem}<Icon name="alert" />{t('not-saved')}{:else if saving}{t('saving')}{:else}<Icon name="check" />{t('saved')}{/if}
+    <Icon name={problem ? 'alert' : saving ? 'dots' : 'check'} /><span
+      >{t(problem ? 'not-saved' : saving ? 'saving' : 'saved')}</span
+    >
   </p>
+  <button class="button tonal" onclick={() => (open = { form: 'hidden' })}>{t('hidden', String(view.hidden))}</button>
   <button
     class="button tonal"
     onclick={() => {
@@ -275,7 +301,7 @@
       selected = undefined;
     }}>{t(layout === 'phone' ? 'show-desktop' : 'show-phone')}</button
   >
-  <button class="button" onclick={finish}>{t('done')}</button>
+  <button class="button done" aria-label={t('done')} onclick={finish}><Icon name="check" /></button>
 </div>
 
 {#if asking}
@@ -297,7 +323,7 @@
     beside={open.beside}
     onclose={() => (open = undefined)}
     onapply={changeOf(block)}
-    onremove={() => draw(() => removeBlock(page!, block.id))}
+    onremove={() => hide([block], () => removeBlock(page!, block.id))}
   />
 {:else if open?.form === 'new-block'}
   {@const id = open.id}
@@ -314,7 +340,7 @@
     title={group.name}
     name={group.name}
     beside={open.beside}
-    remove={{ text: t('remove-group'), run: () => draw(() => removeGroup(page!, group.id)) }}
+    remove={{ text: t('remove-group'), run: () => hide(group.blocks, () => removeGroup(page!, group.id)) }}
     onclose={() => (open = undefined)}
     onapply={rename(group)}
   />
@@ -334,6 +360,8 @@
   />
 {:else if open?.form === 'new-page'}
   <NameForm title={t('new-page')} onclose={() => (open = undefined)} onapply={addPage} />
+{:else if open?.form === 'hidden'}
+  <Hidden {hidden} groups={page?.groups ?? []} onclose={() => (open = undefined)} onputback={putBack} />
 {:else if open?.form === 'discard'}
   <Sheet title={t('discard-title')} onclose={() => (open = undefined)}>
     <div class="form">
