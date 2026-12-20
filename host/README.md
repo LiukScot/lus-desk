@@ -1,13 +1,13 @@
 # Host reader
 
-Backups, updates, fail2ban, ClamAV and Tailscale answer only to root on the
+Backups, RAID, updates, fail2ban, ClamAV and Tailscale answer only to root on the
 computer itself, so Lu's Desk cannot ask them from its container. This reader
 runs as root every 10 minutes, writes what it finds to
 `/var/lib/lus-desk-host/facts.json`, and the container reads that file, mounted
 read-only. The container gets no new permission.
 
 It needs Python 3 and reads, when they are there: `borgmatic.service`, the
-backup list of Nextcloud AIO, `dnf5`, `fwupdmgr`, `fail2ban-client`, `sigtool`
+backup list of Nextcloud AIO, `/proc/mdstat`, `raid-check.service`, `dnf5`, `fwupdmgr`, `fail2ban-client`, `sigtool`
 and `tailscale`. A missing tool leaves its part out of the file, and the reason
 in `journalctl -u lus-desk-host`.
 
@@ -29,6 +29,7 @@ Then mount the folder in the container, in `docker-compose.yml`:
 | `widget`                                      | Figures                                          |
 | --------------------------------------------- | ------------------------------------------------ |
 | `{"type": "host", "part": "backup"}`          | borgmatic: state of the last backup and its age  |
+| `{"type": "host", "part": "raid"}`            | Arrays, degraded arrays, last `raid-check`       |
 | `{"type": "host", "part": "updates"}`         | Packages and firmware waiting                    |
 | `{"type": "host", "part": "security"}`        | IPs banned by fail2ban, age of ClamAV signatures |
 | `{"type": "host", "part": "tailscale"}`       | Devices online, all devices, days left on the key |
@@ -36,7 +37,8 @@ Then mount the folder in the container, in `docker-compose.yml`:
 A `nextcloud` block also shows its last backup, from the same file.
 
 A figure turns red with a warning sign when a backup failed or is older than
-26 hours, when the ClamAV signatures are older than 2 days, or when the
+26 hours, when an array is degraded or `raid-check` failed or is older than 8
+days, when the ClamAV signatures are older than 2 days, or when the
 Tailscale key expires in less than 14 days. A block says so when the file is
 older than 30 minutes.
 

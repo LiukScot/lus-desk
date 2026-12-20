@@ -69,25 +69,31 @@ The accent colours only selected or emphasised elements, never a surface.
   start. Without Glances it is "Lu's Desk". It used to be the name of the open
   page, which says nothing among other tabs.
 - **Widgets**: Beszel, Arcane, Uptime Kuma, Scrutiny, Pi-hole, Speedtest Tracker,
-  Immich, Nextcloud, Home Assistant, NextDNS, a generic JSON one, temperatures,
-  network, and four about the computer itself.
+  Immich, Nextcloud, Home Assistant, NextDNS, Cloudflare, a generic JSON one,
+  temperatures, network, and five about the computer itself.
 - **One site of Uptime Kuma**: with `monitor`, the number in the address of a
   site in Kuma, the block shows that site's state, ping and uptime of the last
   24 hours instead of the counts of the whole page. It is for the devices that
   have no service to read, such as the modem and the access point.
 - **The computer itself**: the host reader (`host/`) runs as root every 10
   minutes and writes a file that the container reads, mounted read-only. It gives
-  four widgets: the borgmatic backup (state and age), the packages and firmware
+  five widgets: the borgmatic backup (state and age), the RAID arrays (how many,
+  how many degraded, the weekly `raid-check`), the packages and firmware
   waiting, fail2ban and the ClamAV signatures, Tailscale (devices online, all,
   days left on the key). A Nextcloud block adds the state and age of the Nextcloud
   AIO backup, from the backup list of AIO, when the file has it. Without the file
   the host blocks say how to install the reader, and the Nextcloud block shows
   only what Nextcloud says. A file older than 30 minutes is reported, so a reader
   that stopped is not mistaken for a server that is fine.
+- **Cloudflare**: the active zones of an account, the tunnels that serve and
+  the ones down or degraded. A tunnel never started is not counted as down. It
+  needs an API token that reads zones and tunnels.
 - **NextDNS**: the queries of the last 24 hours and the blocked ones, with the
   blocked share as another figure. It needs an API key of the account.
 - **Figures to look at**: a figure turns red with a warning sign when a backup
   failed or is older than 26 hours (Borg's limit, also used by `health-check`), when
+  a RAID array is degraded or `raid-check` failed or is older than 8 days (it
+  runs weekly), when a Cloudflare tunnel is down, when
   the ClamAV signatures are older than 2 days, when the Tailscale key expires in
   less than 14 days, or when a single Kuma site is down. A backup still running
   is not marked. Nothing is sent: it is seen only on the page.
@@ -244,9 +250,9 @@ Left out: more than one account, access from the internet, a phone app, alerts.
   `nextcloud-aio-borgbackup` container: that container is removed after each run.
 - The modem and the access point show their state from Uptime Kuma, not from a
   ping of Lu's Desk.
-- There is no Cloudflare widget: the tunnel was removed from the server on
-  2026-12-16 and nothing is left to check. There is no battery or RAID widget:
-  the server has neither.
+- Cloudflare and RAID widgets exist even if the server has no tunnel and no
+  array today: a RAID is planned, and the Cloudflare account stays. There is no
+  battery widget: the server has none.
 
 ## Limits
 

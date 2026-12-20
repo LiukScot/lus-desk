@@ -19,7 +19,7 @@ export interface Placed {
 export type Widget =
   | { type: 'temperature'; sensors: string[] }
   | { type: 'network'; interface: string; unit: NetworkUnit }
-  | { type: 'host'; part: 'backup' | 'updates' | 'security' | 'tailscale' }
+  | { type: 'host'; part: 'backup' | 'raid' | 'updates' | 'security' | 'tailscale' }
   /** Any other service: the server keeps its settings. */
   | { type: 'service' };
 

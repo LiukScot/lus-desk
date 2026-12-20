@@ -195,6 +195,7 @@ impl Services {
             Widget::Nextcloud { url, key } => self.nextcloud(url, key).await,
             Widget::HomeAssistant { url, key } => self.home_assistant(url, key).await,
             Widget::NextDns { url, key, profile } => self.next_dns(url, key, profile).await,
+            Widget::Cloudflare { url, key, account } => self.cloudflare(url, key, account).await,
             Widget::Json { url, fields } => {
                 fetch(self.http.get(url.clone())).await.and_then(|answer| {
                     fields
@@ -469,6 +470,43 @@ impl Services {
             figures.extend(host::nextcloud_backup(&facts, now()));
         }
         Ok(figures)
+    }
+
+    /// The active zones, and the tunnels that serve or not.
+    async fn cloudflare(&self, url: &Url, key: &KeyName, account: &str) -> Figures {
+        let key = self.key(key)?;
+        let get = |path: String| fetch(self.http.get(address(url, &path)).bearer_auth(&key));
+        let (zones, tunnels) = tokio::join!(
+            get(format!("/zones?account.id={account}&per_page=50")),
+            get(format!(
+                "/accounts/{account}/cfd_tunnel?is_deleted=false&per_page=1000"
+            )),
+        );
+        let (zones, tunnels) = (zones?, tunnels?);
+        let statuses = |answer: &Value| -> Result<Vec<String>, Problem> {
+            let rows = at(answer, "/result")?
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            Ok(rows
+                .iter()
+                .filter_map(|row| row["status"].as_str().map(String::from))
+                .collect())
+        };
+        let (zones, tunnels) = (statuses(&zones)?, statuses(&tunnels)?);
+        let count = |list: &[String], wanted: &[&str]| {
+            list.iter().filter(|s| wanted.contains(&s.as_str())).count()
+        };
+        // "inactive" is a tunnel never started: not a failure.
+        let down = count(&tunnels, &["down", "degraded"]);
+        Ok(vec![
+            figure("zones", count(&zones, &["active"]), Format::Number),
+            figure("tunnels", count(&tunnels, &["healthy"]), Format::Number),
+            Figure {
+                alert: down > 0,
+                ..figure("tunnels-down", down, Format::Number)
+            },
+        ])
     }
 
     /// The queries of the last day, by what NextDNS did with them.

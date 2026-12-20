@@ -176,6 +176,36 @@ async fn counts_the_last_beat_of_each_site() {
     );
 }
 
+/// The shape in Cloudflare's API reference: the key is not set on the server yet.
+#[tokio::test]
+async fn counts_the_zones_and_the_tunnels_that_serve() {
+    let zones = json!({"success": true, "result": [
+        {"name": "example.com", "status": "active"},
+        {"name": "example.org", "status": "pending"},
+    ]});
+    let tunnels = json!({"success": true, "result": [
+        {"name": "home", "status": "healthy"},
+        {"name": "old", "status": "down"},
+        {"name": "new", "status": "inactive"},
+    ]});
+    let url = serve(
+        Router::new()
+            .route("/zones", guarded("authorization", "Bearer the-key", zones))
+            .route(
+                "/accounts/acc1/cfd_tunnel",
+                guarded("authorization", "Bearer the-key", tunnels),
+            ),
+    )
+    .await;
+    let widget = json!({"type": "cloudflare", "key": "KEY", "account": "acc1"});
+    let figures = read(widget, &url).await.expect("figures");
+    assert_eq!(
+        shown(Ok(figures.clone())),
+        expected(json!([["zones", 1], ["tunnels", 1], ["tunnels-down", 1]]))
+    );
+    assert!(figures[2].alert && !figures[1].alert);
+}
+
 /// The answer in NextDNS's documentation: the key is not set on the server yet.
 #[tokio::test]
 async fn counts_the_queries_next_dns_blocked() {

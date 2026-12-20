@@ -55,11 +55,11 @@ it('marks a figure to look at with an icon and names the backup state', () => {
   show(undefined, {
     figures: [
       { label: 'backup', value: 'failed', format: 'text', alert: true },
-      { label: 'packages', value: 105, format: 'number' },
+      { label: 'check', value: 'running', format: 'text' },
     ],
   });
   const [first, second] = document.querySelectorAll('dd');
-  expect([first!.textContent, second!.textContent]).toEqual(['failed', '105']);
+  expect([first!.textContent, second!.textContent]).toEqual(['failed', 'running']);
   expect(first!.classList.contains('alert')).toBe(true);
   expect(first!.querySelector('.icon')).not.toBeNull();
   expect(second!.querySelector('.icon')).toBeNull();

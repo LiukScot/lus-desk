@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
-"""Writes what Lu's Desk shows about the computer itself: backups, updates,
-fail2ban, ClamAV and Tailscale. It runs as root from a systemd timer, because
+"""Writes what Lu's Desk shows about the computer itself: backups, RAID,
+updates, fail2ban, ClamAV and Tailscale. It runs as root from a systemd timer, because
 these tools answer only to root; the container only reads the file.
 
 Each part that fails is left out and logged; the others are still written.
@@ -28,9 +28,10 @@ def run(*command: str, fine: tuple[int, ...] = (0,)) -> str:
     return done.stdout
 
 
-def borgmatic() -> dict:
+def unit(name: str) -> dict:
+    """How the last run of a systemd service ended."""
     shown = run(
-        "systemctl", "show", "borgmatic.service", "--timestamp=unix",
+        "systemctl", "show", name, "--timestamp=unix",
         "-p", "ActiveState", "-p", "Result", "-p", "ExecMainStatus", "-p", "ExecMainExitTimestamp",
     )
     values = dict(line.split("=", 1) for line in shown.splitlines() if "=" in line)
@@ -39,6 +40,24 @@ def borgmatic() -> dict:
         "running": values.get("ActiveState") in ("activating", "active"),
         "ok": values.get("Result") == "success" and values.get("ExecMainStatus") == "0",
         "finished": int(finished) if finished.isdigit() else None,
+    }
+
+
+def borgmatic() -> dict:
+    return unit("borgmatic.service")
+
+
+def raid() -> dict:
+    # "md0 : active raid1 sdb1[1] sda1[0]", then "... [2/2] [UU]": "_" is a missing disk.
+    with open("/proc/mdstat") as mdstat:
+        lines = mdstat.read().splitlines()
+    arrays = [line for line in lines if line.startswith("md")]
+    disks = [line.rsplit("[", 1)[-1] for line in lines if line.rstrip().endswith("]") and "/" in line]
+    check = unit("raid-check.service") if os.path.exists("/usr/lib/systemd/system/raid-check.service") else None
+    return {
+        "arrays": len(arrays),
+        "degraded": sum(1 for state in disks if "_" in state),
+        "check": check,
     }
 
 
@@ -108,7 +127,7 @@ def tailscale() -> dict:
 
 def main() -> None:
     facts: dict = {"written": int(time.time())}
-    for part in (borgmatic, nextcloud, updates, fail2ban, clamav, tailscale):
+    for part in (borgmatic, raid, nextcloud, updates, fail2ban, clamav, tailscale):
         try:
             facts[part.__name__] = part()
         except Exception as error:  # noqa: BLE001 - one part failing must not stop the others

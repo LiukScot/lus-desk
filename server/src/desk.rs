@@ -130,6 +130,12 @@ pub enum Widget {
         url: Url,
         key: KeyName,
     },
+    /// The zones and tunnels of one account.
+    Cloudflare {
+        url: Url,
+        key: KeyName,
+        account: String,
+    },
     NextDns {
         url: Url,
         key: KeyName,
@@ -169,6 +175,8 @@ pub struct Field {
 pub enum HostPart {
     /// borgmatic, to the Storage Box.
     Backup,
+    /// The arrays of `/proc/mdstat` and the weekly `raid-check`.
+    Raid,
     /// Packages and firmware.
     Updates,
     /// fail2ban and ClamAV.
@@ -250,6 +258,7 @@ impl Widget {
             | Widget::Nextcloud { url, .. }
             | Widget::HomeAssistant { url, .. }
             | Widget::NextDns { url, .. }
+            | Widget::Cloudflare { url, .. }
             | Widget::Json { url, .. } => Some(url),
             Widget::Temperature { .. } | Widget::Network { .. } | Widget::Host { .. } => None,
         }

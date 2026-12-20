@@ -14,13 +14,16 @@ const STALE: u64 = 30 * 60;
 const BACKUP_LATE: u64 = 26 * 3600;
 /// freshclam looks for new signatures every few hours.
 const SIGNATURES_LATE: u64 = 2 * 86400;
+/// `raid-check` runs every week.
+const CHECK_LATE: u64 = 8 * 86400;
 /// Time to renew the key before Tailscale logs the server out.
 const KEY_SOON: u64 = 14 * 86400;
 
 #[derive(Debug, Default, Deserialize)]
 pub struct Facts {
     written: u64,
-    borgmatic: Option<Borgmatic>,
+    borgmatic: Option<Run>,
+    raid: Option<Raid>,
     nextcloud: Option<Nextcloud>,
     updates: Option<Updates>,
     fail2ban: Option<Fail2ban>,
@@ -28,11 +31,20 @@ pub struct Facts {
     tailscale: Option<Tailscale>,
 }
 
+/// The last run of a systemd service.
 #[derive(Debug, Deserialize)]
-struct Borgmatic {
+struct Run {
     running: bool,
     ok: bool,
     finished: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Raid {
+    arrays: u64,
+    degraded: u64,
+    /// `None` without `raid-check`.
+    check: Option<Run>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -118,6 +130,32 @@ pub fn figures(facts: &Facts, part: HostPart, now: u64) -> Result<Vec<Figure>, P
             let borg = facts.borgmatic.as_ref().ok_or_else(missing)?;
             backup(borg.running, borg.ok, borg.finished, now)
         }
+        HostPart::Raid => {
+            let raid = facts.raid.as_ref().ok_or_else(missing)?;
+            let mut figures = vec![
+                figure("arrays", raid.arrays, Format::Number, false),
+                figure("degraded", raid.degraded, Format::Number, raid.degraded > 0),
+            ];
+            if let Some(check) = &raid.check {
+                let age = check.finished.map(|last| now.saturating_sub(last));
+                let late = age.is_none_or(|age| age > CHECK_LATE);
+                let state = match () {
+                    () if check.running => "running",
+                    () if !check.ok => "failed",
+                    () => "ok",
+                };
+                figures.push(figure("check", state, Format::Text, state == "failed"));
+                if let Some(age) = age {
+                    figures.push(figure(
+                        "check-age",
+                        age,
+                        Format::Seconds,
+                        !check.running && late,
+                    ));
+                }
+            }
+            figures
+        }
         HostPart::Updates => {
             let updates = facts.updates.as_ref().ok_or_else(missing)?;
             vec![
@@ -185,6 +223,7 @@ mod tests {
     fn written() -> String {
         format!(
             r#"{{"written": {NOW}, "borgmatic": {{"running": false, "ok": true, "finished": 1797726964}},
+            "raid": {{"arrays": 0, "degraded": 0, "check": {{"running": false, "ok": true, "finished": 1797724818}}}},
             "nextcloud": {{"last_archive": 1797724909, "running": false}},
             "updates": {{"packages": 105, "firmware": 2}},
             "fail2ban": {{"jails": 1, "banned": 3}},
@@ -211,6 +250,10 @@ mod tests {
                 ("backup-age".into(), 81816.into(), false)
             ]
         );
+        let raid = figures(&facts, HostPart::Raid, NOW).expect("raid");
+        let labels: Vec<_> = raid.iter().map(|f| f.label.as_str()).collect();
+        assert_eq!(labels, ["arrays", "degraded", "check", "check-age"]);
+        assert!(raid.iter().all(|f| !f.alert));
         let updates = figures(&facts, HostPart::Updates, NOW).expect("updates");
         assert_eq!(updates[0].value, 105);
         let security = figures(&facts, HostPart::Security, NOW).expect("security");
@@ -262,6 +305,33 @@ mod tests {
         );
         assert!(figures(&facts, HostPart::Backup, NOW).is_err());
         assert!(nextcloud_backup(&facts, NOW).is_empty());
+    }
+
+    #[test]
+    fn alerts_on_a_missing_disk_a_failed_check_or_an_old_one() {
+        let text = format!(
+            r#"{{"written": {NOW}, "raid": {{"arrays": 1, "degraded": 1,
+            "check": {{"running": false, "ok": false, "finished": {}}}}}}}"#,
+            NOW - 9 * 86400
+        );
+        let facts = read(Some(&text), NOW).expect("facts");
+        let raid = figures(&facts, HostPart::Raid, NOW).expect("raid");
+        let alerts: Vec<_> = raid.iter().map(|f| (f.label.as_str(), f.alert)).collect();
+        assert_eq!(
+            alerts,
+            [
+                ("arrays", false),
+                ("degraded", true),
+                ("check", true),
+                ("check-age", true)
+            ]
+        );
+        // Without raid-check only the arrays.
+        let text = format!(
+            r#"{{"written": {NOW}, "raid": {{"arrays": 0, "degraded": 0, "check": null}}}}"#
+        );
+        let facts = read(Some(&text), NOW).expect("facts");
+        assert_eq!(figures(&facts, HostPart::Raid, NOW).expect("raid").len(), 2);
     }
 
     #[test]
