@@ -20,7 +20,7 @@ use tokio::sync::Mutex;
 use tokio_stream::wrappers::{BroadcastStream, WatchStream};
 use url::Url;
 
-use crate::auth::{self, Auth, Refusal};
+use crate::auth::{Auth, Refusal};
 use crate::bookmark;
 use crate::desk::{Arrangement, Block, Desk, Widget};
 use crate::live::Live;
@@ -33,7 +33,8 @@ const CONTENT_POLICY: &str = "default-src 'self'; img-src 'self' http: https:; b
 #[allow_missing = true]
 struct Page;
 
-const COOKIE: &str = "lus_desk_session";
+/// Not a cookie: a browser sends those to every port of this host.
+const SESSION: &str = "x-lus-desk-session";
 
 pub struct App {
     live: Arc<Live>,
@@ -55,12 +56,8 @@ impl App {
     }
 
     fn signed_in(&self, headers: &HeaderMap) -> bool {
-        let cookies = headers.get_all(header::COOKIE).iter();
-        cookies
-            .filter_map(|cookies| cookies.to_str().ok())
-            .flat_map(|cookies| cookies.split(';'))
-            .filter_map(|cookie| cookie.trim().split_once('='))
-            .any(|(name, value)| name == COOKIE && self.auth.knows(value, Instant::now()))
+        let session = headers.get(SESSION).and_then(|value| value.to_str().ok());
+        session.is_some_and(|session| self.auth.knows(session, Instant::now()))
     }
 
     /// Saves what `new` makes of the current desk, unless it changed after
@@ -152,8 +149,7 @@ async fn known_host(
     (StatusCode::MISDIRECTED_REQUEST, text).into_response()
 }
 
-/// Cookies ignore the port, so a service next to this one could send a
-/// visitor's session here: the `Origin` tells them apart.
+/// Whether the browser sent this from a page of this server, port included.
 fn from_this_page(headers: &HeaderMap) -> bool {
     let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
     let origin = text(header::ORIGIN).and_then(|origin| origin.split_once("://"));
@@ -235,34 +231,21 @@ struct Login {
     password: String,
 }
 
-async fn login(
-    State(app): State<Arc<App>>,
-    headers: HeaderMap,
-    Json(login): Json<Login>,
-) -> Response {
-    let session = match app.auth.login(&login.password, Instant::now()) {
-        Ok(session) => session,
+async fn login(State(app): State<Arc<App>>, Json(login): Json<Login>) -> Response {
+    match app.auth.login(&login.password, Instant::now()) {
+        Ok(session) => Json(json!({"session": session})).into_response(),
         Err(Refusal::Off) => {
             let detail = "there is no password on the server. Set LUS_DESK_PASSWORD.";
-            return problem(StatusCode::FORBIDDEN, detail.into());
+            problem(StatusCode::FORBIDDEN, detail.into())
         }
         Err(Refusal::Wrong { left }) => {
-            return (StatusCode::UNAUTHORIZED, Json(json!({"left": left}))).into_response()
+            (StatusCode::UNAUTHORIZED, Json(json!({"left": left}))).into_response()
         }
         Err(Refusal::Blocked { minutes }) => {
             let body = Json(json!({"minutes": minutes}));
-            return (StatusCode::TOO_MANY_REQUESTS, body).into_response();
+            (StatusCode::TOO_MANY_REQUESTS, body).into_response()
         }
-    };
-    let origin = headers.get(header::ORIGIN).map(HeaderValue::as_bytes);
-    let secure = match origin {
-        Some(origin) if origin.starts_with(b"https:") => "; Secure",
-        _ => "",
-    };
-    let age = auth::SESSION.as_secs();
-    let cookie =
-        format!("{COOKIE}={session}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}");
-    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+    }
 }
 
 #[derive(Deserialize)]
@@ -404,7 +387,7 @@ mod tests {
         app: &Router,
         (method, path): (&str, &str),
         origin: &str,
-        cookie: &str,
+        session: &str,
         body: &Value,
     ) -> Response {
         let request = Request::builder()
@@ -412,7 +395,7 @@ mod tests {
             .uri(path)
             .header(header::HOST, "desk.example:8446")
             .header(header::ORIGIN, origin)
-            .header(header::COOKIE, cookie)
+            .header(SESSION, session)
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()))
             .expect("request");
@@ -430,35 +413,33 @@ mod tests {
 
     async fn enter(app: &Router) -> String {
         let login = send(app, LOGIN, PAGE, "", &json!({"password": PASSWORD})).await;
-        assert_eq!(login.status(), StatusCode::NO_CONTENT);
-        let cookie = login.headers()[header::SET_COOKIE].to_str().expect("text");
-        for part in ["HttpOnly", "SameSite=Strict", "Secure", "Max-Age=43200"] {
-            assert!(cookie.contains(part), "{cookie}");
-        }
-        let session = cookie.split(';').next().expect("session");
-        format!("other=1; {session}")
+        assert_eq!(login.status(), StatusCode::OK);
+        // The services on the other ports would receive a cookie.
+        assert!(!login.headers().contains_key(header::SET_COOKIE));
+        let body = body(login).await;
+        body["session"].as_str().expect("text").into()
     }
 
     #[tokio::test]
     async fn saves_restores_and_stops_the_second_of_two_changes() {
         let folder = tempfile::tempdir().expect("folder");
         let app = app_in(folder.path().into(), Some(PASSWORD.into()));
-        let cookie = enter(&app).await;
+        let session = enter(&app).await;
         let get = ("GET", "/api/desk");
-        let read = async || body(send(&app, get, "", &cookie, &json!({})).await).await;
+        let read = async || body(send(&app, get, "", &session, &json!({})).await).await;
         let mut desk = read().await;
         assert_eq!(desk["editing"], "open");
         let first = desk["revision"].clone();
 
         for name in ["Nuova", "Terza"] {
             desk["pages"][0]["name"] = json!(name);
-            let saved = send(&app, SAVE, PAGE, &cookie, &desk).await;
+            let saved = send(&app, SAVE, PAGE, &session, &desk).await;
             assert_eq!(saved.status(), StatusCode::NO_CONTENT);
-            let repeated = send(&app, SAVE, PAGE, &cookie, &desk).await;
+            let repeated = send(&app, SAVE, PAGE, &session, &desk).await;
             assert_eq!(repeated.status(), StatusCode::NO_CONTENT);
             let mut other = desk.clone();
             other["pages"][0]["name"] = json!("Altra");
-            let late = send(&app, SAVE, PAGE, &cookie, &other).await;
+            let late = send(&app, SAVE, PAGE, &session, &other).await;
             assert_eq!(late.status(), StatusCode::CONFLICT);
             desk = read().await;
             assert_eq!(desk["pages"][0]["name"], name);
@@ -467,15 +448,15 @@ mod tests {
         let file = std::fs::read_to_string(folder.path().join("desk.json")).expect("file");
         assert!(file.contains("SECRET_KEY"), "the widgets stay whole");
 
-        let versions = body(send(&app, ("GET", "/api/versions"), "", &cookie, &json!({})).await);
+        let versions = body(send(&app, ("GET", "/api/versions"), "", &session, &json!({})).await);
         let path = format!("/api/versions/{}/restore", versions.await[0]);
-        let back = send(&app, ("POST", &path), PAGE, &cookie, &desk).await;
+        let back = send(&app, ("POST", &path), PAGE, &session, &desk).await;
         assert_eq!(back.status(), StatusCode::NO_CONTENT);
         assert_eq!(read().await["pages"][0]["name"], "Nuova");
 
         desk = read().await;
         desk["pages"][0]["id"] = json!("not valid");
-        let wrong = send(&app, SAVE, PAGE, &cookie, &desk).await;
+        let wrong = send(&app, SAVE, PAGE, &session, &desk).await;
         assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert!(body(wrong).await["detail"]
             .as_str()
@@ -484,7 +465,7 @@ mod tests {
 
         desk = read().await;
         desk["pages"][0]["groups"][0]["blocks"][0]["icon"] = json!("http://a b/");
-        let wrong = send(&app, SAVE, PAGE, &cookie, &desk).await;
+        let wrong = send(&app, SAVE, PAGE, &session, &desk).await;
         assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert!(body(wrong).await["detail"]
             .as_str()
@@ -495,19 +476,19 @@ mod tests {
     #[tokio::test]
     async fn nobody_writes_without_a_session_or_from_another_page() {
         let app = app();
-        let cookie = enter(&app).await;
+        let session = enter(&app).await;
         let empty = json!({"revision": "", "pages": [], "link": "http://127.0.0.1:1/"});
         for target in [
             SAVE,
             ("POST", "/api/versions/1/restore"),
             ("POST", "/api/bookmark"),
         ] {
-            for (origin, cookie, status) in [
-                (PAGE, "lus_desk_session=guess", StatusCode::UNAUTHORIZED),
-                ("https://desk.example:8450", &cookie, StatusCode::FORBIDDEN),
-                ("null", &cookie, StatusCode::FORBIDDEN),
+            for (origin, session, status) in [
+                (PAGE, "guess", StatusCode::UNAUTHORIZED),
+                ("https://desk.example:8450", &session, StatusCode::FORBIDDEN),
+                ("null", &session, StatusCode::FORBIDDEN),
             ] {
-                let answer = send(&app, target, origin, cookie, &empty).await;
+                let answer = send(&app, target, origin, session, &empty).await;
                 assert_eq!(answer.status(), status, "{target:?} {origin}");
             }
         }
@@ -546,10 +527,10 @@ mod tests {
     #[tokio::test]
     async fn says_when_the_file_cannot_be_written() {
         let app = app();
-        let cookie = enter(&app).await;
+        let session = enter(&app).await;
         let mut desk = body(ask("/api/desk", "localhost").await).await;
         desk["pages"] = json!([]);
-        let answer = send(&app, SAVE, PAGE, &cookie, &desk).await;
+        let answer = send(&app, SAVE, PAGE, &session, &desk).await;
         assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert!(body(answer).await["detail"]
             .as_str()
@@ -560,13 +541,13 @@ mod tests {
     #[tokio::test]
     async fn proposes_only_for_addresses_of_the_web() {
         let app = app();
-        let cookie = enter(&app).await;
+        let session = enter(&app).await;
         let target = ("POST", "/api/bookmark");
         let file = json!({"link": "file:///etc/passwd"});
-        let answer = send(&app, target, PAGE, &cookie, &file).await;
+        let answer = send(&app, target, PAGE, &session, &file).await;
         assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
         let silent = json!({"link": "http://127.0.0.1:1/"});
-        let answer = send(&app, target, PAGE, &cookie, &silent).await;
+        let answer = send(&app, target, PAGE, &session, &silent).await;
         assert_eq!(body(answer).await, json!({"name": null, "icon": null}));
     }
 

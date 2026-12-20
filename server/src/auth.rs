@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use subtle::ConstantTimeEq;
 
-pub const SESSION: Duration = Duration::from_secs(12 * 60 * 60);
+const SESSION: Duration = Duration::from_secs(12 * 60 * 60);
 const BLOCK: Duration = Duration::from_secs(15 * 60);
 const ATTEMPTS: u32 = 5;
 
