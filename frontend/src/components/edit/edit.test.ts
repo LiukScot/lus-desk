@@ -28,7 +28,7 @@ let server: {
   pages: object[];
   /** What the last request for the desk carried. */
   session: string | null;
-  answers: Record<string, () => Response>;
+  answers: Record<string, () => Response | Promise<Response>>;
   asked: { path: string; body: any; session: string | null }[];
 };
 let app: object;
@@ -47,6 +47,11 @@ async function press(name: string) {
   button(name).click();
   flushSync();
 }
+/** Enter in a form: it adds, or closes the form of what exists. */
+function enter() {
+  find('.sheet form').dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+  flushSync();
+}
 function type(field: string, value: string) {
   const input = find<HTMLInputElement>(`.sheet [name=${field}]`);
   input.value = value;
@@ -56,15 +61,18 @@ function type(field: string, value: string) {
 }
 const key = (name: string, shiftKey = false) =>
   find('.edit-block').dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true }));
-const saved = () => server.asked.findLast(({ path }) => path === '/api/desk')?.body;
+const saves = () => server.asked.filter(({ path }) => path === '/api/desk');
+const saved = () => saves().at(-1)?.body;
+/** Waits for the last save to hold what `check` expects. */
+const until_saved = (check: (body: any) => void) => until(() => check(saved()));
 const silence = () => {
   throw new TypeError('no connection');
 };
 const entered = () => Response.json({ session: 's1' });
 const refuse = (status: number, body: object) => () => Response.json(body, { status });
 
-async function open(editing = 'open') {
-  server = { editing, session: null, revision: 'r1', pages: start(), answers: { '/api/login': entered }, asked: [] };
+async function open(editing = 'open', pages = start()) {
+  server = { editing, session: null, revision: 'r1', pages, answers: { '/api/login': entered }, asked: [] };
   vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
     const session = new Headers(init?.headers).get('X-Lus-Desk-Session');
     if (path === '/api/desk' && !init?.method) {
@@ -73,7 +81,11 @@ async function open(editing = 'open') {
       return Response.json({ editing, revision, pages });
     }
     server.asked.push({ path, session, body: init?.body ? JSON.parse(init.body as string) : undefined });
-    return server.answers[path]?.() ?? new Response(null, { status: 204 });
+    const answer = server.answers[path];
+    if (answer) return answer();
+    if (path !== '/api/desk') return new Response(null, { status: 204 });
+    server.revision = `r${saves().length + 1}`;
+    return Response.json({ revision: server.revision });
   });
   app = mount(App, { target: document.body });
   await press('Edit the page');
@@ -136,9 +148,7 @@ it('shows the desk and signs in when the browser blocks the storage', async () =
   await editing();
   expect(server.session).toBe('s1');
   key('ArrowRight');
-  await new Promise((done) => setTimeout(done));
-  await press('Save');
-  await until(() => expect(server.asked.at(-1)).toMatchObject({ path: '/api/desk', session: 's1' }));
+  await until(() => expect(saves().at(-1)).toMatchObject({ session: 's1' }));
 });
 
 it('shortens the long title of a proposed bookmark, never in the middle of an emoji', async () => {
@@ -164,8 +174,7 @@ it('adds a bookmark from its link and saves it', async () => {
   type('link', 'nas.local');
   await until(() => expect(find<HTMLInputElement>('[name=name]').value).toBe('NAS'));
   await press('Add');
-  await press('Save');
-  await until(() => expect(find('.edit-bar')).toBeNull());
+  await until_saved((body) => expect(body.pages[0].groups[0].blocks).toHaveLength(2));
   expect(saved().revision).toBe('r1');
   expect(saved().pages[0].groups[0].blocks[1]).toMatchObject({
     id: 'nas',
@@ -192,11 +201,17 @@ it('says when the address of the logo is wrong', async () => {
   find('.edit-block').click();
   await press('Edit Router');
   type('logo', 'http://nas local/logo.svg');
-  await press('Apply');
+  enter();
   expect(find('#logo-note').textContent).toContain('address');
+  // The pause is the contract: a wrong address is not sent after it either.
+  await new Promise((done) => setTimeout(done, 1000));
+  expect(saved()).toBeUndefined();
   type('logo', '');
-  await press('Apply');
+  enter();
   expect(find('.sheet')).toBeNull();
+  // Nothing changed.
+  await new Promise((done) => setTimeout(done));
+  expect(saved()).toBeUndefined();
 });
 
 it('proposes again for a corrected link and keeps what was written', async () => {
@@ -233,9 +248,7 @@ it('gives a new block no id of a removed one', async () => {
   type('link', 'http://new/');
   type('name', 'Router');
   await press('Add');
-  await press('Save');
-  await until(() => expect(saved()).toBeTruthy());
-  expect(saved().pages[0].groups[0].blocks).toMatchObject([{ id: 'router-2', name: 'Router' }]);
+  await until_saved((body) => expect(body.pages[0].groups[0].blocks).toMatchObject([{ id: 'router-2', name: 'Router' }]));
 });
 
 it('closes a form with a press outside, not with a selection that ends there', async () => {
@@ -252,67 +265,108 @@ it('closes a form with a press outside, not with a selection that ends there', a
   await until(() => expect(find('.sheet')).toBeNull());
 });
 
-it('asks for the password again before the previous versions', async () => {
+it('saves each move and leaves at once', async () => {
   await open();
   await editing();
-  server.answers['/api/versions'] = () => new Response(null, { status: 401 });
-  await press('Previous versions');
-  await until(() => expect(find('.sheet [name=password]')).toBeTruthy());
-  await press('Close');
-  await until(() => expect(find('.sheet')).toBeNull());
-  await press('Previous versions');
-  await until(() => expect(find('.sheet [name=password]')).toBeTruthy());
-  server.answers['/api/versions'] = () => Response.json([Date.UTC(2026, 0, 1)]);
-  type('password', 'right');
-  await press('Unlock editing');
-  await until(() => expect(button('Restore')).toBeTruthy());
+  key('ArrowRight');
+  await until_saved((body) => expect(body.pages[0].groups[0].blocks[0].desktop.x).toBe(1));
+  await until(() => expect(find('.edit-state').textContent).toContain('Saved'));
+  key('ArrowLeft');
+  await until_saved((body) => expect(body.pages[0].groups[0].blocks[0].desktop.x).toBe(0));
+  // Each save carries the revision of the one before.
+  expect(saves().map(({ body }) => body.revision)).toEqual(['r1', 'r2']);
+  await press('Done');
+  await until(() => expect(find('.edit-bar')).toBeNull());
 });
 
-it('leaves without asking when everything is back in its place', async () => {
+it('sends what changed during a save after it, once', async () => {
   await open();
   await editing();
-  const x = () => find('.edit-block').getAttribute('gs-x') ?? '0';
+  let answer = (_: Response) => {};
+  server.answers['/api/desk'] = () => new Promise((done) => (answer = done));
   key('ArrowRight');
-  expect(x()).toBe('1');
+  await until(() => expect(saves()).toHaveLength(1));
+  expect(find('.edit-state').textContent).toContain('Saving');
+  key('ArrowRight');
+  key('ArrowRight');
   await new Promise((done) => setTimeout(done));
-  await press('Cancel');
+  expect(saves()).toHaveLength(1);
+  delete server.answers['/api/desk'];
+  answer(Response.json({ revision: 'r5' }));
+  await until_saved((body) => expect(body).toMatchObject({ revision: 'r5' }));
+  expect(saved().pages[0].groups[0].blocks[0].desktop.x).toBe(3);
+  expect(saves()).toHaveLength(2);
+});
+
+it('saves a name after a pause in the typing, once', async () => {
+  await open();
+  await editing();
+  await press('Edit Casa');
+  for (const text of ['V', 'Vi', 'Villa']) type('name', text);
+  // The pause is the contract: nothing is sent before it ends.
+  await new Promise((done) => setTimeout(done, 400));
+  expect(saved()).toBeUndefined();
+  await vi.waitFor(() => expect(saved()?.pages[0].name).toBe('Villa'), { timeout: 2000 });
+  expect(saves()).toHaveLength(1);
   expect(find('.sheet')).toBeTruthy();
-  await press('Keep editing');
-  key('ArrowLeft');
-  expect(x()).toBe('0');
-  await new Promise((done) => setTimeout(done));
-  await press('Cancel');
+});
+
+it('sends the last typing to the item it was typed for', async () => {
+  await open();
+  await editing();
+  await press('New page');
+  type('name', 'Città');
+  await press('Add');
+  await press('Edit Città');
+  type('name', 'Paese');
+  await press('Remove the page and its groups');
+  find('.edit-block').click();
+  await press('Edit Router');
+  type('name', 'Modem');
+  await press('Remove the block');
+  await press('Edit Rete');
+  type('name', 'Cavi');
+  await press('Remove the group and its blocks');
+  await until(() => expect(find('.edit-state').textContent).toContain('Saved'));
+  expect(saved().pages).toEqual([{ id: 'casa', name: 'Casa', groups: [] }]);
+});
+
+it('saves the last typing before leaving, after the save on its way', async () => {
+  await open();
+  await editing();
+  let answer = () => {};
+  server.answers['/api/desk'] = () => new Promise((done) => (answer = () => done(Response.json({ revision: 'r2' }))));
+  await press('New group');
+  type('name', 'Altro');
+  await press('Add');
+  await until(() => expect(saves()).toHaveLength(1));
+  delete server.answers['/api/desk'];
+  await press('Edit Rete');
+  type('name', 'Cavi');
+  await press('Done');
+  answer();
   await until(() => expect(find('.edit-bar')).toBeNull());
+  expect(saved().pages[0].groups[0].name).toBe('Cavi');
 });
 
 it('keeps the changes when a save fails and says why', async () => {
   await open();
   await editing();
+  server.answers['/api/desk'] = silence;
   key('ArrowRight');
-  await new Promise((done) => setTimeout(done));
+  await until(() => expect(find('.edit-problem').textContent).toContain('did not answer'));
+  expect(find('.edit-state').textContent).toContain('Not saved');
   for (const [answer, text] of [
-    [silence, 'did not answer'],
     [refuse(500, { detail: 'the disk is full' }), 'the disk is full'],
     [refuse(409, {}), 'Another device']
   ] as const) {
     server.answers['/api/desk'] = answer;
-    await press('Save');
+    await press('Try again');
     await until(() => expect(find('.edit-problem').textContent).toContain(text));
     expect(find('.edit-block').getAttribute('gs-x')).toBe('1');
   }
   await press('Load the new version');
   await until(() => expect(find('.edit-bar')).toBeNull());
-});
-
-it('restores a previous version', async () => {
-  await open();
-  await editing();
-  const time = Date.UTC(2026, 0, 1);
-  server.answers['/api/versions'] = () => Response.json([time]);
-  await press('Previous versions');
-  await press('Restore');
-  await until(() => expect(find('.edit-bar')).toBeNull());
-  expect(server.asked.at(-1)).toMatchObject({ path: `/api/versions/${time}/restore`, body: { revision: 'r1' } });
 });
 
 it('keeps the gaps of a group that changes width', async () => {
@@ -338,18 +392,16 @@ it('enlarges, renames, moves and removes', async () => {
   await open();
   await editing();
   find('.edit-block').click();
-  await press('Size of Router');
+  await press('Edit Router');
   // A bookmark can be wide: it does not become a square.
   await press('3×1');
-  await new Promise((done) => setTimeout(done));
-  flushSync();
-  expect(find('.edit-block').getAttribute('gs-w')).toBe('3');
+  await until(() => expect(find('.edit-block').getAttribute('gs-w')).toBe('3'));
   expect(find('.edit-block').getAttribute('gs-h') ?? '1').toBe('1');
-  await press('Size of Router');
   await press('2×2');
   await until(() => expect(find('.edit-block').getAttribute('gs-h')).toBe('2'));
   // The group grows with it.
   await until(() => expect(find('.edit-group').getAttribute('gs-h')).toBe('10'));
+  await press('Close');
 
   await press('New group');
   type('name', 'Altro');
@@ -361,14 +413,14 @@ it('enlarges, renames, moves and removes', async () => {
   // happy-dom does not know option:checked, which Svelte asks for.
   select.querySelector = () => select.options[1];
   select.dispatchEvent(new Event('change', { bubbles: true }));
-  await press('Apply');
+  enter();
   await press('Edit Rete');
   await press('Remove the group and its blocks');
-  await press('Save');
-  await until(() => expect(saved()).toBeTruthy());
-  expect(saved().pages[0].groups).toMatchObject([
-    { id: 'altro', blocks: [{ id: 'router', name: 'Modem', desktop: { x: 0, y: 0, w: 2, h: 2 } }] }
-  ]);
+  await until_saved((body) =>
+    expect(body.pages[0].groups).toMatchObject([
+      { id: 'altro', blocks: [{ id: 'router', name: 'Modem', desktop: { x: 0, y: 0, w: 2, h: 2 } }] }
+    ])
+  );
 });
 
 it('moves a block with the keyboard and never out of its group', async () => {
@@ -382,9 +434,7 @@ it('moves a block with the keyboard and never out of its group', async () => {
   key('ArrowDown', true);
   // The group follows: then the new places are taken.
   await until(() => expect(find('.edit-group').getAttribute('gs-h')).toBe('10'));
-  await press('Save');
-  await until(() => expect(saved()).toBeTruthy());
-  expect(saved().pages[0].groups[0].blocks[0].desktop).toEqual({ x: 2, y: 0, w: 2, h: 2 });
+  await until_saved((body) => expect(body.pages[0].groups[0].blocks[0].desktop).toEqual({ x: 2, y: 0, w: 2, h: 2 }));
 });
 
 it('adds, renames and removes pages', async () => {
@@ -395,7 +445,7 @@ it('adds, renames and removes pages', async () => {
   await press('Add');
   await press('Edit Città');
   type('name', 'Paese');
-  await press('Apply');
+  enter();
   await press('Casa');
   await press('Edit Casa');
   await press('Remove the page and its groups');
@@ -403,9 +453,7 @@ it('adds, renames and removes pages', async () => {
   // The last page cannot be removed.
   expect(button('Remove the page and its groups')).toBeUndefined();
   await press('Close');
-  await press('Save');
-  await until(() => expect(saved()).toBeTruthy());
-  expect(saved().pages).toEqual([{ id: 'citta', name: 'Paese', groups: [] }]);
+  await until_saved((body) => expect(body.pages).toEqual([{ id: 'citta', name: 'Paese', groups: [] }]));
 });
 
 it('shows a new name at once', async () => {
@@ -413,19 +461,19 @@ it('shows a new name at once', async () => {
   await editing();
   await press('Edit Casa');
   type('name', 'Villa');
-  await press('Apply');
+  enter();
   expect(find('h1').textContent).toBe('Villa');
   expect(find('.page-bar [aria-current]').textContent).toBe('Villa');
 
   await press('Edit Rete');
   type('name', 'Cavi');
-  await press('Apply');
+  enter();
   expect(find('.edit-group h2').textContent).toBe('Cavi');
 
   find('.edit-block').click();
   await press('Edit Router');
   type('name', 'Modem');
-  await press('Apply');
+  enter();
   expect(find('.edit-block .name').textContent.trim()).toBe('Modem');
   expect(button('Edit Modem')).toBeTruthy();
 });
@@ -437,7 +485,7 @@ it('goes to the page that was edited', async () => {
   type('name', 'Orto');
   await press('Add');
   server.pages = [...start(), { id: 'orto', name: 'Orto', groups: [] }];
-  await press('Save');
+  await press('Done');
   await until(() => expect(location.hash).toBe('#orto'));
 });
 
@@ -455,7 +503,7 @@ it('shows what another device saved, but not while editing', async () => {
   await new Promise((done) => setTimeout(done));
   flushSync();
   expect(find('h1').textContent).toBe('Casa');
-  await press('Cancel');
+  await press('Done');
   await until(() => expect(find('h1').textContent).toBe('Casa r2'));
   tell('r3');
   await until(() => expect(find('h1').textContent).toBe('Casa r3'));
@@ -464,47 +512,114 @@ it('shows what another device saved, but not while editing', async () => {
 it('keeps the changes when the save is refused', async () => {
   await open();
   await editing();
+  server.answers['/api/desk'] = refuse(500, { detail: 'disk full' });
   await press('New group');
   type('name', 'Altro');
   await press('Add');
-  server.answers['/api/desk'] = refuse(500, { detail: 'disk full' });
-  await press('Save');
   await until(() => expect(find('.edit-problem').textContent).toContain('disk full'));
-  server.answers['/api/desk'] = () => new Response(null, { status: 409 });
-  await press('Save');
-  await until(() => expect(button('Load the new version')).toBeTruthy());
-
   server.answers['/api/desk'] = () => new Response(null, { status: 401 });
-  await press('Save');
+  await press('Try again');
+  await until(() => expect(find('.sheet [name=password]')).toBeTruthy());
+  // Closed, it stays closed until asked for.
+  await press('Close');
+  await until(() => expect(find('.edit-problem').textContent).toContain('session ended'));
+  expect(find('.sheet')).toBeNull();
+  await press('Unlock editing');
   await until(() => expect(find('.sheet [name=password]')).toBeTruthy());
   delete server.answers['/api/desk'];
   type('password', 'right');
   await press('Unlock editing');
-  await until(() => expect(find('.edit-bar')).toBeNull());
-  expect(saved().pages[0].groups).toHaveLength(2);
+  await until_saved((body) => expect(body.pages[0].groups).toHaveLength(2));
+  await until(() => expect(find('.edit-state').textContent).toContain('Saved'));
 });
 
-it('asks before losing the changes', async () => {
+it('asks before losing a change the server did not save', async () => {
   await open();
   await editing();
+  server.answers['/api/desk'] = silence;
   await press('New group');
   type('name', 'Altro');
   await press('Add');
-  await press('Cancel');
+  await until(() => expect(find('.edit-problem')).toBeTruthy());
+  const leave = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(leave);
+  expect(leave.defaultPrevented).toBe(true);
+  await press('Done');
   await press('Keep editing');
   expect(document.querySelectorAll('.edit-group')).toHaveLength(2);
-  await press('Cancel');
+  await press('Done');
   await press('Leave without saving');
   await until(() => expect(find('.edit-bar')).toBeNull());
-  expect(saved()).toBeUndefined();
 });
 
-it('restores an earlier version', async () => {
-  await open();
+it('chooses and orders the figures of a service only when it gives more', async () => {
+  const desk = start();
+  const at = { h: 1, w: 2, x: 1, y: 0 };
+  desk[0]!.groups[0]!.blocks.push({ id: 'nas', name: 'NAS', container: false, widget: { type: 'beszel' }, desktop: at, phone: at } as never);
+  await open('open', desk);
   await editing();
-  server.answers['/api/versions'] = () => Response.json([1_700_000_000_000]);
-  await press('Previous versions');
-  await press('Restore');
-  await until(() => expect(find('.edit-bar')).toBeNull());
-  expect(server.asked.at(-1)).toMatchObject({ path: '/api/versions/1700000000000/restore', body: { revision: 'r1' } });
+  const tell = (figures: object[]) => {
+    const data = JSON.stringify({ revision: 'r1', readings: { nas: { figures } }, containers: {} });
+    source.dispatchEvent(new MessageEvent('state', { data }));
+    flushSync();
+  };
+  const usual = [
+    { label: 'cpu', value: 2, format: 'percent' },
+    { label: 'memory', value: 30, format: 'percent' }
+  ];
+  tell(usual);
+  document.querySelectorAll<HTMLElement>('.edit-block')[1]!.click();
+  await press('Edit NAS');
+  expect(find('.figure-list')).toBeNull();
+  tell([...usual, { label: 'load', value: 0.2, format: 'number', extra: true }, { label: 'uptime', value: 90000, format: 'seconds', extra: true }]);
+  await until(() => expect(find('.figure-list')).toBeTruthy());
+  const box = (name: string) => find<HTMLInputElement>(`.figure-list [value=${name}]`);
+  const rows = () => [...document.querySelectorAll<HTMLElement>('.figure-list > li')].map((row) => row.dataset.name);
+  const figures = () => saved().pages[0].groups[0].blocks[1].figures;
+  expect(rows()).toEqual(['cpu', 'memory', 'load', 'uptime']);
+  expect(find('.figure-list').textContent).toContain('1d 1h');
+
+  box('memory').click();
+  await until_saved(() => expect(figures()).toEqual(['cpu']));
+  // The last one shown stays.
+  expect(box('cpu').disabled).toBe(true);
+  box('uptime').click();
+  await until_saved(() => expect(figures()).toEqual(['cpu', 'uptime']));
+  button('Move Uptime').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  await until_saved(() => expect(figures()).toEqual(['cpu', 'uptime']));
+  button('Move Uptime').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  button('Move Uptime').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  await until_saved(() => expect(figures()).toEqual(['uptime', 'cpu']));
+  // The handle keeps the focus, also when its row goes down.
+  button('Move Uptime').focus();
+  button('Move Uptime').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  await until(() => expect(document.activeElement).toBe(button('Move Uptime')));
+  await until_saved(() => expect(figures()).toEqual(['cpu', 'uptime']));
+  button('Move Uptime').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  await until_saved(() => expect(figures()).toEqual(['uptime', 'cpu']));
+
+  // With a finger: the rows are 40 px high, and the grip goes over the first.
+  document.querySelectorAll<HTMLElement>('.figure-list > li').forEach((row, index) => {
+    row.getBoundingClientRect = () => ({ top: index * 40, height: 40 }) as DOMRect;
+  });
+  const grip = button('Move CPU');
+  grip.setPointerCapture = () => {};
+  const point = (type: string, clientY: number) =>
+    grip.dispatchEvent(new PointerEvent(type, { clientY, pointerId: 1, bubbles: true }));
+  point('pointerdown', 70);
+  point('pointermove', 10);
+  flushSync();
+  expect(rows()[0]).toBe('cpu');
+  const before = saves().length;
+  point('pointerup', 10);
+  await until_saved(() => expect(figures()).toEqual(['cpu', 'uptime']));
+  expect(saves()).toHaveLength(before + 1);
+  // Without a press, at the end of the list or with another key nothing moves.
+  point('pointermove', 100);
+  point('pointerup', 100);
+  button('Move Load').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await new Promise((done) => setTimeout(done));
+  expect(rows()).toEqual(['cpu', 'uptime', 'memory', 'load']);
+  expect(saves()).toHaveLength(before + 1);
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { indexAt, path, range } from './chart';
-import { figure, speed } from './format';
+import { figure, ordered, shown, speed } from './format';
 import { label, t } from './i18n';
 import { add, SAMPLES } from './live.svelte';
 
@@ -23,6 +23,30 @@ describe('format', () => {
     expect(figure({ label: 'status', value: 'paused', format: 'text' })).toBe('paused');
     expect(figure({ label: 'people-home', value: '1 / 1', format: 'text' })).toBe('1 / 1');
     expect(figure({ label: 'x', value: null, format: 'number' })).toBe('–');
+    expect(figure({ label: 'temperature', value: 71.85, format: 'celsius' })).toBe('72 °C');
+    expect(figure({ label: 'uptime', value: 773678, format: 'seconds' })).toBe('8d 22h');
+    expect(figure({ label: 'uptime', value: 3 * 3600 + 125, format: 'seconds' })).toBe('3h 2m');
+    expect(figure({ label: 'uptime', value: 59, format: 'seconds' })).toBe('0m');
+  });
+});
+
+describe('figures', () => {
+  const item = (label: string, extra = false) => ({ label, value: 1, format: 'number' as const, extra });
+  const figures = [item('cpu'), item('memory'), item('load', true), item('uptime', true)];
+  const names = (list: { label: string }[]) => list.map(({ label }) => label);
+
+  it('shows the usual ones until some are chosen, then those in their order', () => {
+    expect(names(shown(figures))).toEqual(['cpu', 'memory']);
+    expect(names(shown(figures, ['uptime', 'cpu']))).toEqual(['uptime', 'cpu']);
+    // A figure the service no longer gives.
+    expect(names(shown(figures, ['gone', 'load']))).toEqual(['load']);
+    // None of the chosen ones: the block is not left empty.
+    expect(names(shown(figures, ['gone']))).toEqual(['cpu', 'memory']);
+  });
+
+  it('lists every figure for the choice, the shown ones first', () => {
+    expect(names(ordered(figures))).toEqual(['cpu', 'memory', 'load', 'uptime']);
+    expect(names(ordered(figures, ['uptime', 'cpu']))).toEqual(['uptime', 'cpu', 'memory', 'load']);
   });
 });
 

@@ -4,8 +4,8 @@
     plus: 'M12 5v14M5 12h14',
     close: 'M6 6l12 12M18 6L6 18',
     trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
-    size: 'M14 20h6v-6M20 20l-7-7M10 4H4v6M4 4l7 7',
-    history: 'M4 12a8 8 0 108-8 8 8 0 00-7 4M4 4v5h5M12 8v4l3 2',
+    check: 'M5 12l5 5L20 7',
+    alert: 'M12 9v4M12 17h.01M10.3 4.3L2.6 18a2 2 0 001.7 3h15.4a2 2 0 001.7-3L13.7 4.3a2 2 0 00-3.4 0z',
     grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01'
   };
   let { name }: { name: keyof typeof PATHS } = $props();

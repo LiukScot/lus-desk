@@ -16,6 +16,9 @@ pub struct Figure {
     pub label: String,
     pub value: Value,
     pub format: Format,
+    /// Shown only when chosen in the edit mode.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub extra: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -45,7 +48,23 @@ fn figure(label: &str, value: impl Into<Value>, format: Format) -> Figure {
         label: label.into(),
         value: value.into(),
         format,
+        extra: false,
     }
+}
+
+/// The figures a service may leave out, in older versions or without the
+/// sensor: each one that is there, as an extra.
+fn extras(answer: &Value, wanted: &[(&str, &str, Format)]) -> Vec<Figure> {
+    wanted
+        .iter()
+        .filter_map(|(label, pointer, format)| {
+            let value = answer.pointer(pointer)?.as_f64()?;
+            Some(Figure {
+                extra: true,
+                ..figure(label, value, *format)
+            })
+        })
+        .collect()
 }
 
 fn address(base: &Url, path: &str) -> String {
@@ -183,12 +202,22 @@ impl Services {
             .iter()
             .find(|item| item["name"] == system)
             .ok_or_else(|| Problem::Unexpected(format!("no system is called {system}")))?;
-        Ok(vec![
+        let mut figures = vec![
             figure("status", at(found, "/status")?.clone(), Format::Text),
             figure("cpu", number(found, "/info/cpu")?, Format::Percent),
             figure("memory", number(found, "/info/mp")?, Format::Percent),
             figure("disk", number(found, "/info/dp")?, Format::Percent),
-        ])
+        ];
+        figures.extend(extras(
+            found,
+            &[
+                ("load", "/info/la/0", Format::Number),
+                ("temperature", "/info/dt", Format::Celsius),
+                ("network", "/info/bb", Format::ByteRate),
+                ("uptime", "/info/u", Format::Seconds),
+            ],
+        ));
+        Ok(figures)
     }
 
     async fn arcane(&self, url: &Url, key: &KeyName, environment: &str) -> Figures {
@@ -199,7 +228,7 @@ impl Services {
         };
         let (containers, updates) =
             tokio::try_join!(get("containers/counts"), get("images/updates/summary"))?;
-        Ok(vec![
+        let mut figures = vec![
             figure(
                 "running",
                 number(&containers, "/data/runningContainers")?,
@@ -215,7 +244,19 @@ impl Services {
                 number(&updates, "/data/imagesWithUpdates")?,
                 Format::Number,
             ),
-        ])
+        ];
+        figures.extend(extras(
+            &containers,
+            &[
+                ("total", "/data/totalContainers", Format::Number),
+                ("unhealthy", "/data/unhealthyContainers", Format::Number),
+            ],
+        ));
+        figures.extend(extras(
+            &updates,
+            &[("images", "/data/totalImages", Format::Number)],
+        ));
+        Ok(figures)
     }
 
     async fn uptime_kuma(&self, url: &Url, page: &str) -> Figures {
@@ -229,14 +270,13 @@ impl Services {
                 .and_then(|beat| beat["status"].as_u64())
         });
         // 0 down, 1 up, 2 being tried again, 3 in maintenance.
-        let (mut up, mut down) = (0, 0);
+        let mut counts = [0; 4];
         for status in last {
-            match status {
-                0 => down += 1,
-                1 => up += 1,
-                _ => {}
+            if let Some(count) = counts.get_mut(status as usize) {
+                *count += 1;
             }
         }
+        let [down, up, pending, maintenance] = counts;
         let uptimes: Vec<f64> = at(&answer, "/uptimeList")?
             .as_object()
             .into_iter()
@@ -251,6 +291,13 @@ impl Services {
             let average = uptimes.iter().sum::<f64>() / uptimes.len() as f64;
             figures.push(figure("uptime", average * 100.0, Format::Percent));
         }
+        figures.extend(extras(
+            &json!({"pending": pending, "maintenance": maintenance}),
+            &[
+                ("pending", "/pending", Format::Number),
+                ("maintenance", "/maintenance", Format::Number),
+            ],
+        ));
         Ok(figures)
     }
 
@@ -294,7 +341,7 @@ impl Services {
                 |sid| self.http.get(&summary).header("X-FTL-SID", sid),
             )
             .await?;
-        Ok(vec![
+        let mut figures = vec![
             figure(
                 "queries",
                 number(&answer, "/queries/total")?,
@@ -310,7 +357,18 @@ impl Services {
                 number(&answer, "/gravity/domains_being_blocked")?,
                 Format::Number,
             ),
-        ])
+        ];
+        figures.extend(extras(
+            &answer,
+            &[
+                ("blocked-queries", "/queries/blocked", Format::Number),
+                ("unique-domains", "/queries/unique_domains", Format::Number),
+                ("forwarded", "/queries/forwarded", Format::Number),
+                ("cached", "/queries/cached", Format::Number),
+                ("clients", "/clients/active", Format::Number),
+            ],
+        ));
+        Ok(figures)
     }
 
     async fn speedtest(&self, url: &Url, key: &KeyName) -> Figures {
@@ -335,11 +393,19 @@ impl Services {
     async fn immich(&self, url: &Url, key: &KeyName) -> Figures {
         let request = self.http.get(address(url, "/api/server/statistics"));
         let answer = fetch(request.header("x-api-key", self.key(key)?)).await?;
-        Ok(vec![
+        let mut figures = vec![
             figure("photos", number(&answer, "/photos")?, Format::Number),
             figure("videos", number(&answer, "/videos")?, Format::Number),
             figure("storage", number(&answer, "/usage")?, Format::Bytes),
-        ])
+        ];
+        figures.extend(extras(
+            &answer,
+            &[
+                ("photo-storage", "/usagePhotos", Format::Bytes),
+                ("video-storage", "/usageVideos", Format::Bytes),
+            ],
+        ));
+        Ok(figures)
     }
 
     async fn nextcloud(&self, url: &Url, key: &KeyName) -> Figures {
@@ -347,7 +413,7 @@ impl Services {
         let request = self.http.get(address(url, path));
         let answer = fetch(request.header("NC-Token", self.key(key)?)).await?;
         let data = at(&answer, "/ocs/data")?;
-        Ok(vec![
+        let mut figures = vec![
             figure(
                 "free-space",
                 number(data, "/nextcloud/system/freespace")?,
@@ -363,7 +429,15 @@ impl Services {
                 number(data, "/nextcloud/storage/num_files")?,
                 Format::Number,
             ),
-        ])
+        ];
+        figures.extend(extras(
+            data,
+            &[
+                ("users", "/nextcloud/storage/num_users", Format::Number),
+                ("shares", "/nextcloud/shares/num_shares", Format::Number),
+            ],
+        ));
+        Ok(figures)
     }
 
     async fn home_assistant(&self, url: &Url, key: &KeyName) -> Figures {

@@ -48,9 +48,11 @@ async fn read(widget: Value, url: &Url) -> Figures {
     services().read(&widget).await.expect("a service")
 }
 
+/// An extra figure, shown only when chosen, has a `+` before its label.
 fn shown(figures: Figures) -> Vec<(String, Value)> {
     let figures = figures.expect("figures").into_iter();
-    figures.map(|f| (f.label, f.value)).collect()
+    let label = |f: &Figure| format!("{}{}", if f.extra { "+" } else { "" }, f.label);
+    figures.map(|f| (label(&f), f.value)).collect()
 }
 
 fn expected(figures: Value) -> Vec<(String, Value)> {
@@ -62,12 +64,22 @@ fn expected(figures: Value) -> Vec<(String, Value)> {
 
 #[tokio::test]
 async fn reads_the_services_with_a_key() {
-    let counts = json!({"data": {"runningContainers": 25, "stoppedContainers": 2}});
-    let updates = json!({"data": {"imagesWithUpdates": 1}});
+    let counts = json!({"data": {
+        "runningContainers": 25, "stoppedContainers": 2,
+        "totalContainers": 27, "unhealthyContainers": 0,
+    }});
+    let updates = json!({"data": {"imagesWithUpdates": 1, "totalImages": 35}});
     let speed = json!({"data": {"download_bits": 32311704, "upload_bits": 16760152, "ping": 71.8}});
-    let photos = json!({"photos": 5490, "videos": 679, "usage": 14027097181_u64});
+    let photos = json!({
+        "photos": 5490, "videos": 679, "usage": 14027097181_u64,
+        "usagePhotos": 5406376818_u64, "usageVideos": 8620720363_u64,
+    });
+    // An older Nextcloud without the shares.
     let cloud = json!({"ocs": {"data": {
-        "nextcloud": {"system": {"freespace": 154053812224_u64}, "storage": {"num_files": 172954}},
+        "nextcloud": {
+            "system": {"freespace": 154053812224_u64},
+            "storage": {"num_files": 172954, "num_users": 2},
+        },
         "activeUsers": {"last24hours": 2},
     }}});
     let url = serve(
@@ -94,7 +106,14 @@ async fn reads_the_services_with_a_key() {
     for (widget, figures) in [
         (
             json!({"type": "arcane", "key": "KEY", "environment": "0"}),
-            json!([["running", 25.0], ["stopped", 2.0], ["updates", 1.0]]),
+            json!([
+                ["running", 25.0],
+                ["stopped", 2.0],
+                ["updates", 1.0],
+                ["+total", 27.0],
+                ["+unhealthy", 0.0],
+                ["+images", 35.0]
+            ]),
         ),
         (
             json!({"type": "speedtest", "key": "KEY"}),
@@ -109,7 +128,9 @@ async fn reads_the_services_with_a_key() {
             json!([
                 ["photos", 5490.0],
                 ["videos", 679.0],
-                ["storage", 14027097181.0]
+                ["storage", 14027097181.0],
+                ["+photo-storage", 5406376818.0],
+                ["+video-storage", 8620720363.0]
             ]),
         ),
         (
@@ -117,7 +138,8 @@ async fn reads_the_services_with_a_key() {
             json!([
                 ["free-space", 154053812224.0],
                 ["active-users", 2.0],
-                ["files", 172954.0]
+                ["files", 172954.0],
+                ["+users", 2.0]
             ]),
         ),
     ] {
@@ -144,7 +166,13 @@ async fn counts_the_last_beat_of_each_site() {
     let figures = read(json!({"type": "uptime-kuma", "status_page": "casa"}), &url).await;
     assert_eq!(
         shown(figures),
-        expected(json!([["up", 1], ["down", 1], ["uptime", 75.0]]))
+        expected(json!([
+            ["up", 1],
+            ["down", 1],
+            ["uptime", 75.0],
+            ["+pending", 0.0],
+            ["+maintenance", 1.0]
+        ]))
     );
 }
 
@@ -208,7 +236,11 @@ async fn pi_hole_logs_in_once_and_again_when_the_session_ends() {
                         return Err(StatusCode::UNAUTHORIZED);
                     }
                     Ok(Json(json!({
-                        "queries": {"total": 9, "percent_blocked": 12.5},
+                        "queries": {
+                            "total": 9, "percent_blocked": 12.5, "blocked": 1,
+                            "unique_domains": 4, "forwarded": 3, "cached": 5,
+                        },
+                        "clients": {"active": 2},
                         "gravity": {"domains_being_blocked": 100},
                     })))
                 }),
@@ -220,7 +252,16 @@ async fn pi_hole_logs_in_once_and_again_when_the_session_ends() {
         url,
         password: key(),
     };
-    let figures = json!([["queries", 9.0], ["blocked", 12.5], ["blocklist", 100.0]]);
+    let figures = json!([
+        ["queries", 9.0],
+        ["blocked", 12.5],
+        ["blocklist", 100.0],
+        ["+blocked-queries", 1.0],
+        ["+unique-domains", 4.0],
+        ["+forwarded", 3.0],
+        ["+cached", 5.0],
+        ["+clients", 2.0]
+    ]);
     for _ in 0..2 {
         let read = services.read(&widget).await.expect("a service");
         assert_eq!(shown(read), expected(figures.clone()));
@@ -236,7 +277,10 @@ async fn pi_hole_logs_in_once_and_again_when_the_session_ends() {
 async fn beszel_finds_the_system_by_its_name() {
     let systems = json!({"items": [
         {"name": "altro", "status": "down", "info": {}},
-        {"name": "casa", "status": "up", "info": {"cpu": 2.05, "mp": 36.3, "dp": 79.4}},
+        {"name": "casa", "status": "up", "info": {
+            "cpu": 2.05, "mp": 36.3, "dp": 79.4,
+            "la": [0.23, 0.3, 0.31], "dt": 71.85, "bb": 34163, "u": 773678,
+        }},
     ]});
     let routes = Router::new()
         .route(
@@ -255,7 +299,11 @@ async fn beszel_finds_the_system_by_its_name() {
             ["status", "up"],
             ["cpu", 2.05],
             ["memory", 36.3],
-            ["disk", 79.4]
+            ["disk", 79.4],
+            ["+load", 0.23],
+            ["+temperature", 71.85],
+            ["+network", 34163.0],
+            ["+uptime", 773678.0]
         ]))
     );
     let missing = read(widget("nas"), &url).await;

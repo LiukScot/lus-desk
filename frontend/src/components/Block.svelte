@@ -4,7 +4,7 @@
   import { shape as shapeOf } from '../lib/layout';
   import type { Live } from '../lib/live.svelte';
   import { place } from '../lib/place';
-  import Figures from './Figures.svelte';
+  import Figures, { type Turn } from './Figures.svelte';
   import Logo from './Logo.svelte';
   import Network from './Network.svelte';
   import Temperature from './Temperature.svelte';
@@ -15,9 +15,16 @@
   const widget = $derived(block.widget);
   const shape = $derived(shapeOf(block));
   const container = $derived(live.state.containers[block.id]);
+  let turn = $state<Turn>();
 </script>
 
-<svelte:element this={as} class="box block {shape}" style={place(block)} title={shape === 'bookmark' ? block.name : undefined}>
+<svelte:element
+  this={as}
+  class="box block {shape}"
+  style={place(block)}
+  style:--figure-pages={turn?.pages}
+  title={shape === 'bookmark' ? block.name : undefined}
+>
   {#if shape !== 'chart'}<Logo {block} />{/if}
   <div class="text">
     <div class="name">
@@ -37,7 +44,12 @@
     {:else if widget?.type === 'network'}
       <Network id={block.id} interface={widget.interface} unit={widget.unit} history={live.history} />
     {:else if widget}
-      <Figures reading={live.state.readings[block.id]} />
+      <Figures reading={live.state.readings[block.id]} id={block.id} chosen={block.figures} bind:turn />
     {/if}
   </div>
+  {#if turn}
+    <button class="figure-pages" aria-label={t('more-figures', `${turn.at + 1}/${turn.pages}`)} onclick={turn.next}>
+      {#each { length: turn.pages }, index (index)}<span class:on={index === turn.at}></span>{/each}
+    </button>
+  {/if}
 </svelte:element>

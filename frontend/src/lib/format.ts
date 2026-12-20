@@ -18,6 +18,18 @@ export const speed = (bytes: number, unit: NetworkUnit) =>
 
 export const degrees = (value: number) => `${digits(value, 0)} °C`;
 
+const unit = (value: number, unit: 'day' | 'hour' | 'minute') =>
+  new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'narrow' }).format(value);
+
+/** The two largest units: days and hours, or hours and minutes. */
+export function duration(seconds: number): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  const minutes = Math.floor(seconds / 60) % 60;
+  if (days > 0) return `${unit(days, 'day')} ${unit(hours, 'hour')}`;
+  return hours > 0 ? `${unit(hours, 'hour')} ${unit(minutes, 'minute')}` : unit(minutes, 'minute');
+}
+
 export const time = (milliseconds: number) =>
   new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(milliseconds);
 
@@ -37,7 +49,27 @@ export function figure({ label: name, value, format }: Figure): string {
       return scaled(value, 'bit/s');
     case 'milliseconds':
       return `${digits(value, 0)} ms`;
+    case 'celsius':
+      return degrees(value);
+    case 'seconds':
+      return duration(value);
     default:
       return digits(value, 1);
   }
+}
+
+/** The figures a block shows, in order: the chosen ones the service still
+ * gives, or the usual ones when there is no choice or the service gives none of
+ * it. */
+export function shown(figures: Figure[], chosen?: string[]): Figure[] {
+  const byLabel = new Map(figures.map((item) => [item.label, item]));
+  const picked = chosen?.flatMap((name) => byLabel.get(name) ?? []) ?? [];
+  // A service that stopped giving the chosen ones still shows the usual ones.
+  return picked.length ? picked : figures.filter(({ extra }) => !extra);
+}
+
+/** Every figure, the shown ones first: the rows of the choice. */
+export function ordered(figures: Figure[], chosen?: string[]): Figure[] {
+  const first = shown(figures, chosen);
+  return [...first, ...figures.filter((item) => !first.includes(item))];
 }

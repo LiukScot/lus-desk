@@ -337,6 +337,50 @@ main {
   text-overflow: ellipsis;
 }
 
+/* The other pages of figures, in the corner and over the link that covers the
+ * block. The open one is longer, not only coloured. */
+.figure-pages {
+  position: absolute;
+  z-index: 1;
+  top: 0.25rem;
+  right: 0.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.1875rem;
+  height: 1.25rem;
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: none;
+  cursor: pointer;
+}
+
+/* Only what the dots cover when the name is as high as they are: each page
+ * takes about half a rem. */
+.block:has(.figure-pages) .name {
+  padding-right: calc(var(--figure-pages) * 0.5rem);
+}
+
+.figure-pages > span {
+  width: 0.3125rem;
+  height: 0.3125rem;
+  border-radius: 999px;
+  background: hsl(var(--muted-foreground) / 0.45);
+}
+
+.figure-pages > .on {
+  width: 0.75rem;
+  background: hsl(var(--primary));
+}
+
+@media (pointer: coarse) {
+  .figure-pages::after {
+    content: '';
+    position: absolute;
+    inset: -0.5rem;
+  }
+}
+
 /* As high as the line of figures that takes its place. */
 .waiting {
   width: 60%;

@@ -29,6 +29,8 @@ export interface Block extends Placed {
   icon_light?: string;
   container: boolean;
   widget?: Widget;
+  /** The labels of the figures shown, in order. Without it the usual ones. */
+  figures?: string[];
 }
 
 export interface Group extends Placed {
@@ -50,12 +52,23 @@ export interface Desk {
   editing: 'off' | 'locked' | 'open';
 }
 
-export type Format = 'number' | 'percent' | 'bytes' | 'byte-rate' | 'bit-rate' | 'milliseconds' | 'text';
+export type Format =
+  | 'number'
+  | 'percent'
+  | 'bytes'
+  | 'byte-rate'
+  | 'bit-rate'
+  | 'milliseconds'
+  | 'celsius'
+  | 'seconds'
+  | 'text';
 
 export interface Figure {
   label: string;
   value: unknown;
   format: Format;
+  /** Shown only when chosen in the edit mode. */
+  extra?: boolean;
 }
 
 export type Reading =
@@ -124,10 +137,12 @@ export async function login(password: string): Promise<LoginProblem | undefined>
 
 export type SaveProblem = 'signed-out' | 'conflict' | 'failed' | { detail: string };
 
-async function saved(request: Promise<Response>): Promise<SaveProblem | undefined> {
+/** Saves the pages over the desk at `revision`. Answers the new revision, which
+ * the next save sends. */
+export async function saveDesk(revision: string, pages: Page[]): Promise<{ revision: string } | SaveProblem> {
   try {
-    const response = await request;
-    if (response.ok) return undefined;
+    const response = await send('PUT', '/api/desk', { revision, pages });
+    if (response.ok) return (await response.json()) as { revision: string };
     if (response.status === 401) return 'signed-out';
     if (response.status === 409) return 'conflict';
     return (await response.json()) as { detail: string };
@@ -135,12 +150,6 @@ async function saved(request: Promise<Response>): Promise<SaveProblem | undefine
     return 'failed';
   }
 }
-
-export const saveDesk = (revision: string, pages: Page[]) => saved(send('PUT', '/api/desk', { revision, pages }));
-export const restoreVersion = (revision: string, time: number) =>
-  saved(send('POST', `/api/versions/${time}/restore`, { revision }));
-/** When each version was replaced, the latest first. */
-export const getVersions = () => get<number[]>('/api/versions');
 
 export interface Proposal {
   name: string | null;
