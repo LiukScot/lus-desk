@@ -137,6 +137,8 @@
   height: 1.75rem;
   background: none;
   transform: none;
+  /* A finger here resizes and never scrolls the page. */
+  touch-action: none;
 }
 
 .grid-stack-item > .ui-resizable-se::after {

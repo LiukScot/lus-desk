@@ -141,6 +141,15 @@ it('shows the desk and signs in when the browser blocks the storage', async () =
   await until(() => expect(server.asked.at(-1)).toMatchObject({ path: '/api/desk', session: 's1' }));
 });
 
+it('shortens the long title of a proposed bookmark, never in the middle of an emoji', async () => {
+  await open();
+  await editing();
+  server.answers['/api/bookmark'] = () => Response.json({ name: 'a'.repeat(59) + '🏠 home', icon: null });
+  await press('Add to Rete');
+  type('link', 'nas.local');
+  await until(() => expect(find<HTMLInputElement>('[name=name]').value).toBe('a'.repeat(59)));
+});
+
 it('explains how to turn editing on', async () => {
   await open('off');
   await until(() => expect(find('.sheet').textContent).toContain('LUS_DESK_PASSWORD'));

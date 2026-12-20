@@ -1,5 +1,6 @@
 <script lang="ts">
   import { restoreVersion, saveDesk, type Block, type Desk, type Group, type SaveProblem } from '../../lib/api';
+  import { bar } from '../../lib/bar';
   import { t } from '../../lib/i18n';
   import {
     addBlock,
@@ -172,14 +173,14 @@
   </button>
 </header>
 
-<nav class="page-bar" aria-label={t('pages')}>
+<nav class="page-bar" aria-label={t('pages')} {@attach bar}>
   {#each view.tabs as { id, name } (id)}
     <button
       aria-current={id === page?.id ? 'page' : undefined}
       onclick={() => {
         current = id;
         selected = undefined;
-      }}>{name}</button
+      }}><span>{name}</span></button
     >
   {/each}
   <button onclick={() => (open = { form: 'new-page' })}><Icon name="plus" />{t('new-page')}</button>

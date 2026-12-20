@@ -69,7 +69,7 @@
         {#each found as block, i (block.id)}
           <li class:active={i === active}>
             <a href={block.link} target="_blank" rel="noreferrer" onclick={() => dialog.close()}>
-              <Logo {block} />{block.name}
+              <Logo {block} /><span>{block.name}</span>
             </a>
           </li>
         {:else}

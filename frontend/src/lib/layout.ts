@@ -2,6 +2,8 @@ import type { Area, Block, Group, Page, Placed } from './api';
 
 export type Layout = 'desktop' | 'phone';
 export const COLUMNS: Record<Layout, number> = { desktop: 12, phone: 4 };
+/** What the forms accept: two lines of the title on a phone. */
+export const LONGEST_NAME = 60;
 /** A group's height is in quarters of a block; its title takes two. */
 const TITLE = 2;
 const ROW = 4;

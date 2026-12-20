@@ -120,6 +120,27 @@ h1 {
   font-size: 1.5rem;
   font-weight: 700;
   line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* A name of any length keeps its place: desk.json may hold longer ones than
+   the forms accept. */
+:is(h1, dialog h2) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+:is(.group > h2, .search li > a) > span,
+.page-bar > * > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-bar > * > span {
+  max-width: 10rem;
 }
 
 .clock {
