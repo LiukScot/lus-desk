@@ -17,11 +17,18 @@
   margin-top: 0.5rem;
 }
 
-/* The canvas of the other kind of screen, at its own size. */
+/* The phone's layout as wide as the page shows it below 1024 px; on a
+ * computer, as wide as an iPhone 15 (393 px). */
 .stage.phone {
   max-width: 30rem;
   margin-right: auto;
   margin-left: auto;
+}
+
+@media (min-width: 1024px) {
+  .stage.phone {
+    max-width: 24.5625rem;
+  }
 }
 
 .edit-group > .grid-stack-item-content {
@@ -229,6 +236,26 @@
   box-shadow: var(--shadow);
 }
 
+.edit-bar > .button {
+  white-space: nowrap;
+}
+
+.edit-bar > .done.done {
+  width: 2.25rem;
+  padding: 0;
+}
+
+.edit-state {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0 0.5rem;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
 .edit-problem {
   position: absolute;
   right: 0;
@@ -260,12 +287,24 @@
     box-shadow: none;
   }
 
-  .edit-bar {
-    left: max(var(--edge), env(safe-area-inset-left));
+  .edit-bar > .button {
+    padding: 0 0.75rem;
   }
 
-  .edit-bar > .button {
-    flex: 1;
+  /* Saved shows nothing; the words stay for screen readers. */
+  .edit-state:not(:has(.icon)) {
+    position: absolute;
+    padding: 0;
+  }
+
+  /* Four would not fit: the icon says it, the words stay for screen readers. */
+  .edit-state > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .stage.desktop {
@@ -276,4 +315,118 @@
   .stage.desktop > .edit-canvas {
     width: 62rem;
   }
+}
+
+.figure-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0.375rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.figure-list > li {
+  display: flex;
+  align-items: center;
+  border-radius: 0.5rem;
+  background: hsl(var(--muted));
+}
+
+.figure-list > li:first-child {
+  border-top-left-radius: 1.125rem;
+  border-top-right-radius: 1.125rem;
+}
+
+.figure-list > li:last-child {
+  border-bottom-left-radius: 1.125rem;
+  border-bottom-right-radius: 1.125rem;
+}
+
+.figure-list > li.dragged {
+  position: relative;
+  z-index: 1;
+  background: hsl(var(--popover));
+  box-shadow: var(--shadow);
+}
+
+.figure-list label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding-left: 1rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.figure-list input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: hsl(var(--primary));
+}
+
+.figure-list .value {
+  margin-left: auto;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+/* It moves at the first touch, as the corner of a block does. */
+.figure-list .grip {
+  align-self: stretch;
+  width: 2.75rem;
+  border: 0;
+  background: none;
+  color: hsl(var(--muted-foreground));
+  cursor: grab;
+  touch-action: none;
+}
+
+.figure-list > li.dragged .grip {
+  cursor: grabbing;
+}
+
+.figure-list + .hint {
+  margin-top: 0.375rem;
+  padding-left: 1rem;
+}
+
+/* Dashed: the blocks are out of the pages, not in a group. */
+.hidden-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hidden-list > li {
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+  border: 1.5px dashed hsl(var(--muted-foreground) / 0.5);
+  border-radius: 1.125rem;
+}
+
+.hidden-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.hidden-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hidden-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
 }

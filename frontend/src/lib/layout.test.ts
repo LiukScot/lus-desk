@@ -117,7 +117,18 @@ it('saves in reading order', () => {
 });
 
 it('makes ids that are plain and not taken', () => {
-  expect(newId('Città & Più', [])).toBe('citta-piu');
-  expect(newId('Router', [page()])).toBe('router-2');
-  expect(newId('日本', [])).toBe('x');
+  expect(newId('Città & Più', [], [])).toBe('citta-piu');
+  expect(newId('Router', [page()], [])).toBe('router-2');
+  expect(newId('日本', [], [])).toBe('x');
+  // A hidden block keeps its id, and its widget on the server.
+  expect(newId('Immich', [], [block('immich', at(0, 0, 2, 1))])).toBe('immich-2');
+});
+
+it('puts a hidden block back with its size, as far as the group is wide', () => {
+  const p = page();
+  const media = p.groups[1]!;
+  addBlock(p, media, block('immich', at(5, 7, 3, 2)));
+  const immich = media.blocks.at(-1)!;
+  expect(immich.desktop).toEqual(at(0, 1, 2, 2));
+  expect(immich.phone).toEqual(at(1, 0, 3, 2));
 });

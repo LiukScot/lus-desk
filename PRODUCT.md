@@ -77,7 +77,16 @@ The accent colours only selected or emphasised elements, never a surface.
   for download and upload. The bytes or bits switch needs three columns, or four
   on a narrow phone; in a narrower block the unit stays the last one chosen.
 - **Small service widgets**: a block shows as many whole lines of figures as it
-  has room for, the first ones; a larger one shows them all.
+  has room for. When some do not fit, dots in its top right corner show how
+  many pages there are; a click shows the next one, and that browser remembers
+  it. A larger block needs fewer pages.
+- **Figures**: Beszel, Arcane, Uptime Kuma, Pi-hole, Immich and Nextcloud give
+  more figures than they show at first. In edit mode their form lists them all
+  with their current values: each one is shown or hidden with its box, and
+  dragged by its handle, or moved with the arrow keys, to change the order. A
+  block shows at least one. Without a choice the first ones show, as before.
+  Speedtest, Scrutiny and Home Assistant have no others; the JSON widget shows
+  the fields it is given.
 - **Sensor names**: `Tctl` (AMD processors) shows as CPU and `Composite` (NVMe
   drives) as SSD. The others show the name Glances gives. `desk.json` keeps the
   names of Glances.
@@ -110,27 +119,48 @@ The accent colours only selected or emphasised elements, never a surface.
   arrows resizes it. A group grows with its blocks
   ([ADR 0003](adr/0003-gridstack-only-while-editing.md)). When a group gets
   narrower, only the blocks that no longer fit move.
-- **Toolbar**: a click on a block shows edit, size and remove.
-- **Two layouts**: a button switches between the computer's and the phone's. A
-  new block, or one that changes group, gets the first free place in the layout
-  not shown. The phone's has no empty rows.
+- **Toolbar**: a click on a block shows edit and remove. Its size changes only
+  from its corner, or with Shift and the arrows.
+- **Hidden blocks**: no block is ever deleted. A removed block, and the blocks of
+  a removed group or page, go to the hidden ones, whole: widget, figures, logo
+  and size. "Hidden (n)" in the bottom bar lists them in a sheet; Put back asks
+  for a group of the page in front when it has more than one, and the block
+  takes the first free place there with its size. The server keeps them in the
+  `hidden` list of `desk.json` and reads no service for them; a block put back is
+  read at once. The bottom bar holds the saving state, "Hidden (n)", "PC view"
+  or "Mobile view", and Done as a check icon; on a phone the saving state is an
+  icon only, shown while saving or when a save failed, and the buttons keep
+  their own width.
+- **Two layouts**: a button switches between the computer's and the phone's,
+  which is drawn as wide as the page shows it on that screen, and on a computer
+  as wide as an iPhone 15 (393 pixels). A new block, or one that
+  changes group, gets the first free place in the layout not shown. The phone's
+  has no empty rows.
 - **Bookmarks**: the `+` of a group adds one. The server reads the page at the
   link and proposes its title and logo; both can be changed. Another link
   replaces what was proposed, not what was written by hand.
-- **Groups and pages**: added, renamed and removed. The last page stays.
+- **Groups and pages**: added, renamed and removed; their blocks go to the
+  hidden ones. The last page stays.
 - **Long names and many pages**: the forms accept 60 characters, two lines of the
   page's title on a phone. A longer name, as `desk.json` may hold, is shortened on
   the screen. The bar of the pages scrolls, also with the mouse wheel, and shows
   the open one.
-- **Saving**: nothing changes until Save. Leaving with changes asks first. If
-  another device saved in the meantime the save is refused, and the new version
-  has to be loaded. A save repeated after a lost answer is accepted. Open pages
-  show a save by themselves.
-- **Previous versions**: each save keeps the page it replaces in
-  `data/versions/`, 20 at most. Restoring one is a save too, so it can be undone.
-- **What the browser can change**: names, links, logos and places. The settings
-  of a widget stay as they are in `desk.json`, because the browser never gets
-  them.
+- **Saving**: each change is saved when it is complete: a move or a resize
+  when it is let go, a choice at once, a name or a link 0.8 seconds after the
+  last key. Forms have no Apply: Enter or a press outside closes them. Add
+  stays, to create a block, a group or a page. The bottom bar says "Saved",
+  "Saving…" or "Not saved"; then the problem shows with Try again, and the
+  changes stay in the page. Done leaves the edit mode, and asks first when the
+  last change is not saved. If another device saved in the meantime the save is
+  refused, and the new version has to be loaded. An expired session asks for
+  the password, then saves; closed without it, the bar offers to unlock again. Open pages show a save by themselves
+  ([ADR 0005](adr/0005-every-change-saved-at-once.md)).
+- **The desk before**: each save keeps the one it replaces in
+  `data/desk.previous.json`, to put back by hand after a mistake. The page has
+  no versions and no Cancel.
+- **What the browser can change**: names, links, logos, places and the figures
+  shown. The settings of a widget stay as they are in `desk.json`, because the
+  browser never gets them.
 
 ## To build
 
@@ -154,8 +184,7 @@ Left out: more than one account, access from the internet, a phone app, alerts.
   Pasting a link proposes title and logo, and the logo can be changed by hand.
 - Viewing needs no password. One admin password unlocks editing for 12 hours;
   five wrong attempts block the login for 15 minutes.
-- The configuration is one file, `desk.json`, with the last 20 versions
-  restorable from the interface. There is no importer: the first one is prepared
+- The configuration is one file, `desk.json`. There is no importer: the first one is prepared
   by hand from the Homepage files, which stay untouched.
 - The grid has 12 columns on a computer and 4 on a phone, arranged separately.
 - The main page is a free canvas of groups, as in Figma. A group moves and
@@ -168,6 +197,19 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 - The server reads Glances every 5 seconds and keeps one hour in memory.
 - The network widget shows bytes by default, bits by choice.
 - The accent is the fixed pastel orange of one-dl.
+
+2026-12-20, by the owner:
+
+- Every change is saved at once; Save, Cancel and the previous versions are gone
+  ([ADR 0005](adr/0005-every-change-saved-at-once.md)).
+- The figures of a service widget are chosen and ordered in its form, only when
+  the service gives more than the first ones. The figures that do not fit are on
+  pages, shown by dots in the block's top right corner, which take no line.
+- On a computer, the phone layout in edit mode is as wide as an iPhone 15.
+- Removing a block hides it: every block stays available to be put back, as in
+  the widget gallery of iOS, and cannot be deleted from the page. The list opens
+  from a button in the bottom bar. An area always shown at the bottom of the
+  edit page, and the list inside the `+` of a group, were discarded.
 
 ## Limits
 

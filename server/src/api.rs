@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Request, State};
+use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -61,22 +61,19 @@ impl App {
     }
 
     /// Saves what `new` makes of the current desk, unless it changed after
-    /// `revision`.
-    async fn save(
-        &self,
-        revision: &str,
-        new: impl FnOnce(&Desk, &Store) -> Result<Desk, String>,
-    ) -> Response {
+    /// `revision`. Answers with the revision of the saved desk, which the page
+    /// sends with its next change.
+    async fn save(&self, revision: &str, new: Arrangement) -> Response {
         let store = self.store.lock().await;
         let current = self.live.desk();
-        let desk = new(&current, &store);
+        let desk = current.arranged(new);
         // Also when the answer to a first request was lost and the page
         // repeats it: what it asks is already there.
         if desk
             .as_ref()
             .is_ok_and(|desk| desk.revision() == current.revision())
         {
-            return StatusCode::NO_CONTENT.into_response();
+            return saved(&current);
         }
         if current.revision() != revision {
             return StatusCode::CONFLICT.into_response();
@@ -89,9 +86,14 @@ impl App {
             tracing::error!(error = %detail, "[developer] The desk was not saved");
             return problem(StatusCode::INTERNAL_SERVER_ERROR, detail);
         }
+        let answer = saved(&desk);
         self.live.replace(desk);
-        StatusCode::NO_CONTENT.into_response()
+        answer
     }
+}
+
+fn saved(desk: &Desk) -> Response {
+    Json(json!({"revision": desk.revision()})).into_response()
 }
 
 fn problem(status: StatusCode, detail: String) -> Response {
@@ -105,8 +107,6 @@ pub fn router(app: Arc<App>, hosts: Vec<String>) -> Router {
     let hosts = Arc::new(hosts);
     let admin = Router::new()
         .route("/api/desk", put(save))
-        .route("/api/versions", get(versions))
-        .route("/api/versions/{time}/restore", post(restore))
         .route("/api/bookmark", post(propose))
         .route_layer(middleware::from_fn_with_state(app.clone(), admin_only));
     let login = Router::new()
@@ -260,29 +260,7 @@ async fn save(State(app): State<Arc<App>>, save: Result<Json<Save>, JsonRejectio
         Ok(save) => save,
         Err(refused) => return problem(refused.status(), refused.body_text()),
     };
-    app.save(&save.revision, |desk, _| desk.arranged(save.arrangement))
-        .await
-}
-
-async fn versions(State(app): State<Arc<App>>) -> Response {
-    match app.store.lock().await.versions() {
-        Ok(times) => Json(times).into_response(),
-        Err(error) => problem(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
-    }
-}
-
-#[derive(Deserialize)]
-struct Restore {
-    revision: String,
-}
-
-async fn restore(
-    State(app): State<Arc<App>>,
-    Path(time): Path<u64>,
-    Json(restore): Json<Restore>,
-) -> Response {
-    app.save(&restore.revision, |_, store| store.read_version(time))
-        .await
+    app.save(&save.revision, save.arrangement).await
 }
 
 #[derive(Deserialize)]
@@ -309,6 +287,10 @@ fn public(desk: &Desk) -> Value {
         .filter_map(|group| group["blocks"].as_array_mut())
         .flatten();
     for (block, shown) in desk.blocks().zip(blocks) {
+        hide(block, shown);
+    }
+    let hidden = value["hidden"].as_array_mut().into_iter().flatten();
+    for (block, shown) in desk.hidden.iter().zip(hidden) {
         hide(block, shown);
     }
     value
@@ -421,7 +403,54 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn saves_restores_and_stops_the_second_of_two_changes() {
+    async fn a_block_left_out_is_hidden_whole_and_comes_back_whole() {
+        let folder = tempfile::tempdir().expect("folder");
+        let app = app_in(folder.path().into(), Some(PASSWORD.into()));
+        let session = enter(&app).await;
+        let get = ("GET", "/api/desk");
+        let read = async || body(send(&app, get, "", &session, &json!({})).await).await;
+        let file = || std::fs::read_to_string(folder.path().join("desk.json")).expect("file");
+
+        let mut desk = read().await;
+        let blocks = desk["pages"][0]["groups"][0]["blocks"].take();
+        desk["pages"][0]["groups"][0]["blocks"] = json!([blocks[1]]);
+        assert_eq!(
+            send(&app, SAVE, PAGE, &session, &desk).await.status(),
+            StatusCode::OK
+        );
+        assert!(
+            file().contains("SECRET_KEY"),
+            "the hidden widget stays whole"
+        );
+        let text = read().await.to_string();
+        assert!(
+            !text.contains("SECRET_KEY")
+                && !text.contains("secret-address")
+                && !text.contains("secret-name")
+        );
+
+        let mut desk = read().await;
+        assert_eq!(desk["hidden"][0]["id"], "immich");
+        let back = std::mem::replace(&mut desk["hidden"], json!([]))[0].clone();
+        let shown = desk["pages"][0]["groups"][0]["blocks"]
+            .as_array_mut()
+            .expect("blocks");
+        shown.push(back);
+        assert_eq!(
+            send(&app, SAVE, PAGE, &session, &desk).await.status(),
+            StatusCode::OK
+        );
+        let saved = Desk::parse(&file()).expect("desk");
+        assert!(saved.hidden.is_empty());
+        let immich = saved
+            .blocks()
+            .find(|b| b.id == "immich")
+            .expect("back on the page");
+        assert!(json!(immich.widget).to_string().contains("SECRET_KEY"));
+    }
+
+    #[tokio::test]
+    async fn saves_keeps_the_previous_and_stops_the_second_of_two_changes() {
         let folder = tempfile::tempdir().expect("folder");
         let app = app_in(folder.path().into(), Some(PASSWORD.into()));
         let session = enter(&app).await;
@@ -434,25 +463,25 @@ mod tests {
         for name in ["Nuova", "Terza"] {
             desk["pages"][0]["name"] = json!(name);
             let saved = send(&app, SAVE, PAGE, &session, &desk).await;
-            assert_eq!(saved.status(), StatusCode::NO_CONTENT);
+            assert_eq!(saved.status(), StatusCode::OK);
+            let revision = body(saved).await["revision"].clone();
+            // The page saves its next change with it, without reading again.
             let repeated = send(&app, SAVE, PAGE, &session, &desk).await;
-            assert_eq!(repeated.status(), StatusCode::NO_CONTENT);
+            assert_eq!(body(repeated).await["revision"], revision);
             let mut other = desk.clone();
             other["pages"][0]["name"] = json!("Altra");
             let late = send(&app, SAVE, PAGE, &session, &other).await;
             assert_eq!(late.status(), StatusCode::CONFLICT);
             desk = read().await;
             assert_eq!(desk["pages"][0]["name"], name);
+            assert_eq!(desk["revision"], revision);
         }
         assert_ne!(desk["revision"], first);
         let file = std::fs::read_to_string(folder.path().join("desk.json")).expect("file");
         assert!(file.contains("SECRET_KEY"), "the widgets stay whole");
 
-        let versions = body(send(&app, ("GET", "/api/versions"), "", &session, &json!({})).await);
-        let path = format!("/api/versions/{}/restore", versions.await[0]);
-        let back = send(&app, ("POST", &path), PAGE, &session, &desk).await;
-        assert_eq!(back.status(), StatusCode::NO_CONTENT);
-        assert_eq!(read().await["pages"][0]["name"], "Nuova");
+        let previous = std::fs::read_to_string(folder.path().join("desk.previous.json"));
+        assert!(previous.expect("previous").contains("Nuova"));
 
         desk = read().await;
         desk["pages"][0]["id"] = json!("not valid");
@@ -478,11 +507,7 @@ mod tests {
         let app = app();
         let session = enter(&app).await;
         let empty = json!({"revision": "", "pages": [], "link": "http://127.0.0.1:1/"});
-        for target in [
-            SAVE,
-            ("POST", "/api/versions/1/restore"),
-            ("POST", "/api/bookmark"),
-        ] {
+        for target in [SAVE, ("POST", "/api/bookmark")] {
             for (origin, session, status) in [
                 (PAGE, "guess", StatusCode::UNAUTHORIZED),
                 ("https://desk.example:8450", &session, StatusCode::FORBIDDEN),
@@ -492,8 +517,6 @@ mod tests {
                 assert_eq!(answer.status(), status, "{target:?} {origin}");
             }
         }
-        let versions = send(&app, ("GET", "/api/versions"), "", "", &empty).await;
-        assert_eq!(versions.status(), StatusCode::UNAUTHORIZED);
         let login = json!({"password": PASSWORD});
         let other = send(&app, LOGIN, "https://desk.example:8450", "", &login).await;
         assert_eq!(other.status(), StatusCode::FORBIDDEN);

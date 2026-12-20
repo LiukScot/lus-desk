@@ -1,35 +1,40 @@
 <script lang="ts">
-  import { propose, type Area, type Block, type Group } from '../../lib/api';
+  import { propose, type Block, type Group, type Reading } from '../../lib/api';
   import { t } from '../../lib/i18n';
   import Icon from '../Icon.svelte';
   import Logo from '../Logo.svelte';
   import Sheet from '../Sheet.svelte';
   import { LONGEST_NAME, shape } from '../../lib/layout';
-  import Sizes from './Sizes.svelte';
+  import { later, TYPING } from '../../lib/later';
+  import FigureList from './FigureList.svelte';
 
   export interface Change {
     name: string;
     link?: string;
     icon?: string;
     group: string;
-    size?: [w: number, h: number];
+    figures?: string[];
   }
   interface Props {
     /** None for a new bookmark. */
     block?: Block;
-    area?: Area;
+    /** What the block's service last answered. */
+    reading?: Reading;
     group: Group;
     groups: Group[];
-    /** The columns of a group in the layout shown. */
-    columns: (group: Group) => number;
     beside?: DOMRect;
     onclose: () => void;
+    /** For a block, after each change, and after each pause in the typing. */
     onapply: (change: Change) => void;
     onremove?: () => void;
   }
-  let { block, area, group, groups, columns, beside, onclose, onapply, onremove }: Props = $props();
+  let { block, reading, group, groups, beside, onclose, onapply, onremove }: Props = $props();
 
   // The form is made again for each block, so the first values are the right ones.
+  // It keeps the block and the callback it was made with: the last typing is
+  // sent as it closes, when the block may be gone.
+  /* svelte-ignore state_referenced_locally */
+  const [mine, send] = [block, onapply];
   /* svelte-ignore state_referenced_locally */
   let name = $state(block?.name ?? '');
   /* svelte-ignore state_referenced_locally */
@@ -39,7 +44,9 @@
   /* svelte-ignore state_referenced_locally */
   let chosen = $state(group.id);
   /* svelte-ignore state_referenced_locally */
-  let size = $state(area);
+  let figures = $state(block?.figures);
+  /** A choice only when the service gives more than the usual figures. */
+  const offered = $derived(reading && 'figures' in reading && reading.figures.some(({ extra }) => extra) ? reading.figures : []);
   let wrong = $state(false);
   let wrongLogo = $state(false);
   let search = $state<'running' | 'empty'>();
@@ -47,8 +54,7 @@
   /** What the last link proposed: another link may replace it. */
   let proposed = { name: '', icon: '' };
 
-  const bookmark = $derived(!block || shape(block) === 'bookmark');
-  const target = $derived(groups.find(({ id }) => id === chosen) ?? group);
+  const bookmark = !mine || shape(mine) === 'bookmark';
 
   function address(text: string): string | undefined {
     const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`;
@@ -77,17 +83,48 @@
     if (!name || name === proposed.name) name = title;
     if (!icon || icon === proposed.icon) icon = found.icon ?? '';
     proposed = { name: title, icon: found.icon ?? '' };
+    soon();
   }
 
-  function apply(event: SubmitEvent) {
-    event.preventDefault();
+  /** None while a field is wrong or empty. */
+  function change(): Change | undefined {
     const url = link.trim() ? address(link.trim()) : undefined;
     wrong = link.trim() !== '' && !url;
     const logo = icon.trim() ? address(icon.trim()) : undefined;
     wrongLogo = icon.trim() !== '' && !logo;
-    if (wrong || wrongLogo) return;
-    const resized = size && area && (size.w !== area.w || size.h !== area.h);
-    onapply({ name: name.trim(), link: url, icon: logo, group: chosen, size: resized ? [size!.w, size!.h] : undefined });
+    if (wrong || wrongLogo || !name.trim() || (bookmark && !url)) return undefined;
+    return { name: name.trim(), link: url, icon: logo, group: chosen, figures };
+  }
+
+  const typing = later(() => {
+    const next = change();
+    if (!next) return;
+    const home = mine && groups.find(({ blocks }) => blocks.includes(mine));
+    const same =
+      mine &&
+      next.name === mine.name &&
+      next.link === mine.link &&
+      next.icon === mine.icon &&
+      String(next.figures) === String(mine.figures) &&
+      next.group === home?.id;
+    if (!same) send(next);
+  }, TYPING);
+  $effect(() => typing.flush);
+  const soon = () => mine && typing.schedule();
+  function now() {
+    soon();
+    typing.flush();
+  }
+
+  function apply(event: SubmitEvent) {
+    event.preventDefault();
+    if (mine) {
+      if (!change()) return;
+      typing.flush();
+      return onclose();
+    }
+    const next = change();
+    if (next) send(next);
   }
 </script>
 
@@ -107,6 +144,7 @@
         required={bookmark}
         autofocus={!block}
         bind:value={link}
+        oninput={soon}
         aria-invalid={wrong}
         aria-describedby="link-note"
         onchange={lookUp}
@@ -120,7 +158,7 @@
     </p>
     <label>
       {t('name')}
-      <input class="field" name="name" autocomplete="off" required maxlength={LONGEST_NAME} pattern=".*\S.*" bind:value={name} />
+      <input class="field" name="name" autocomplete="off" required maxlength={LONGEST_NAME} pattern=".*\S.*" bind:value={name} oninput={soon} />
     </label>
     <label>
       {t('logo-address')}
@@ -134,6 +172,7 @@
           autocomplete="off"
           spellcheck="false"
           bind:value={icon}
+          oninput={soon}
           aria-invalid={wrongLogo}
           aria-describedby="logo-note"
           onchange={() => (wrongLogo = false)}
@@ -141,21 +180,25 @@
       </span>
     </label>
     <p id="logo-note" class={wrongLogo ? 'error' : 'hint'} role="status">{t(wrongLogo ? 'wrong-link' : 'logo-hint')}</p>
-    {#if block && size}
-      <div>
-        <span class="label">{t('size')}</span>
-        <Sizes {block} area={size} columns={columns(target)} onchoose={(w, h) => (size = { ...size!, w, h })} />
-      </div>
+    {#if offered.length}
+      <FigureList
+        figures={offered}
+        chosen={figures}
+        onchange={(list) => {
+          figures = list;
+          now();
+        }}
+      />
     {/if}
     {#if groups.length > 1}
       <label>
         {t('group')}
-        <select class="field" name="group" bind:value={chosen}>
+        <select class="field" name="group" bind:value={chosen} onchange={now}>
           {#each groups as { id, name } (id)}<option value={id}>{name}</option>{/each}
         </select>
       </label>
     {/if}
-    <button class="button">{block ? t('apply') : t('add')}</button>
+    {#if !block}<button class="button">{t('add')}</button>{/if}
     {#if onremove}
       <button type="button" class="button danger" onclick={onremove}><Icon name="trash" />{t('remove-block')}</button>
     {/if}

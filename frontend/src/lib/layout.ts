@@ -15,29 +15,11 @@ export function shape({ widget, container }: Block): Shape {
   return widget || container ? 'service' : 'bookmark';
 }
 
-/** The sizes offered for a block, the smallest it can have first. */
-export const SIZES: Record<Shape, [w: number, h: number][]> = {
-  bookmark: [
-    [1, 1],
-    [2, 1],
-    [3, 1],
-    [2, 2],
-    [3, 3]
-  ],
-  service: [
-    [2, 1],
-    [3, 1],
-    [4, 1],
-    [4, 2]
-  ],
-  chart: [
-    [1, 1],
-    [2, 1],
-    [2, 2],
-    [3, 2],
-    [4, 2],
-    [6, 3]
-  ]
+/** The smallest size of a block, which a new one also gets. */
+export const SMALLEST: Record<Shape, [w: number, h: number]> = {
+  bookmark: [1, 1],
+  service: [2, 1],
+  chart: [1, 1]
 };
 
 const overlap = (a: Area, b: Area) =>
@@ -95,9 +77,14 @@ function keepRoom(page: Page, layout: Layout, change: () => void) {
 
 const LAYOUTS: Layout[] = ['desktop', 'phone'];
 
-export function addBlock(page: Page, group: Group, block: Omit<Block, Layout>) {
-  const [w, h] = SIZES[shape(block as Block)][0]!;
-  const place = (layout: Layout) => firstFree(group.blocks.map((b) => b[layout]), group[layout].w, w, h);
+/** Puts a block in the group's first free place. A hidden block keeps its
+ * size, as far as the group is wide; a new one gets the smallest. */
+export function addBlock(page: Page, group: Group, block: Block | Omit<Block, Layout>) {
+  const place = (layout: Layout) => {
+    const size = (block as Partial<Block>)[layout];
+    const [w, h] = size ? [size.w, size.h] : SMALLEST[shape(block as Block)];
+    return firstFree(group.blocks.map((b) => b[layout]), group[layout].w, w, h);
+  };
   const placed: Block = { ...block, desktop: place('desktop'), phone: place('phone') };
   keepRoom(page, 'desktop', () => keepRoom(page, 'phone', () => group.blocks.push(placed)));
 }
@@ -167,11 +154,14 @@ export function sorted(pages: Page[]): Page[] {
   }));
 }
 
-/** An id made from a name: a page's is in its address. `pages` holds also the
- * saved ones: the server would give the widget of a removed block to a new one
- * with the same id. */
-export function newId(name: string, pages: Page[]): string {
-  const ids = new Set(pages.flatMap((p) => [p.id, ...p.groups.flatMap((g) => [g.id, ...g.blocks.map((b) => b.id)])]));
+/** An id made from a name: a page's is in its address. `pages` and `hidden`
+ * hold also the saved ones: the server would give the widget of a hidden block
+ * to a new one with the same id. */
+export function newId(name: string, pages: Page[], hidden: Block[]): string {
+  const ids = new Set([
+    ...pages.flatMap((p) => [p.id, ...p.groups.flatMap((g) => [g.id, ...g.blocks.map((b) => b.id)])]),
+    ...hidden.map((b) => b.id)
+  ]);
   const plain = name.normalize('NFD').toLowerCase().replace(/\p{M}/gu, '');
   const base = plain.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
   let id = base;
