@@ -8,7 +8,10 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-pub const VERSION: u32 = 1;
+/// Format 2 added the figures a block shows; format 1 reads the same.
+pub const VERSION: u32 = 2;
+/// More than any service offers.
+const MOST_FIGURES: usize = 40;
 const DESKTOP_COLUMNS: u32 = 12;
 const PHONE_COLUMNS: u32 = 4;
 
@@ -58,6 +61,10 @@ pub struct Block {
     pub container: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub widget: Option<Widget>,
+    /// The labels of the figures shown, in order. Without it the service's
+    /// usual ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figures: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -151,6 +158,8 @@ pub enum Format {
     ByteRate,
     BitRate,
     Milliseconds,
+    Celsius,
+    Seconds,
     Text,
 }
 
@@ -194,6 +203,7 @@ struct ArrangedBlock {
     link: Option<Url>,
     icon: Option<Url>,
     icon_light: Option<Url>,
+    figures: Option<Vec<String>>,
 }
 
 impl Widget {
@@ -231,7 +241,10 @@ impl Desk {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        let desk: Desk = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        let mut desk: Desk = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        if desk.version == 1 {
+            desk.version = VERSION;
+        }
         desk.check()?;
         Ok(desk)
     }
@@ -262,6 +275,7 @@ impl Desk {
                 link: new.link,
                 icon: new.icon,
                 icon_light: new.icon_light,
+                figures: new.figures,
             }
         };
         let group = |new: ArrangedGroup| Group {
@@ -317,6 +331,7 @@ impl Desk {
                     new_id(&block.id)?;
                     fits(&block.id, block.desktop, group.desktop.w)?;
                     fits(&block.id, block.phone, group.phone.w)?;
+                    figures(&block.id, block.figures.as_deref().unwrap_or_default())?;
                     let service = block.widget.as_ref().and_then(Widget::url);
                     for url in [&block.link, &block.icon, &block.icon_light]
                         .into_iter()
@@ -335,6 +350,19 @@ impl Desk {
         }
         Ok(())
     }
+}
+
+fn figures(id: &str, labels: &[String]) -> Result<(), String> {
+    let unique: HashSet<&String> = labels.iter().collect();
+    if labels.len() > MOST_FIGURES
+        || unique.len() < labels.len()
+        || labels.iter().any(String::is_empty)
+    {
+        return Err(format!(
+            "\"{id}\" lists its figures twice, empty or more than {MOST_FIGURES}"
+        ));
+    }
+    Ok(())
 }
 
 fn fits(id: &str, area: Area, columns: u32) -> Result<(), String> {
@@ -415,8 +443,25 @@ mod tests {
         assert!(problem(desk(block(json!({"id": "rete"})))).contains("twice"));
         assert!(problem(desk(block(json!({"id": "a b"})))).contains("lowercase"));
         let mut other = desk(block(json!({})));
-        other["version"] = json!(2);
-        assert!(problem(other).contains("format 2"));
+        other["version"] = json!(3);
+        assert!(problem(other).contains("format 3"));
+        let twice = json!({"figures": ["cpu", "cpu"]});
+        assert!(problem(desk(block(twice))).contains("figures"));
+    }
+
+    #[test]
+    fn reads_a_file_of_format_1_and_keeps_the_chosen_figures() {
+        let old = Desk::parse(&desk(block(json!({}))).to_string()).expect("format 1");
+        assert_eq!(old.version, VERSION);
+        assert!(old.blocks().next().expect("block").figures.is_none());
+        let mut chosen = desk(block(json!({"figures": ["disk", "cpu"]})));
+        chosen["version"] = json!(VERSION);
+        let new = Desk::parse(&chosen.to_string()).expect("format 2");
+        let block = new.blocks().next().expect("block");
+        assert_eq!(
+            block.figures.as_deref(),
+            Some(&["disk".to_string(), "cpu".to_string()][..])
+        );
     }
 
     #[test]
