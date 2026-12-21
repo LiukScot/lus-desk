@@ -78,7 +78,7 @@ impl App {
         // After a restart the server has not offered anything yet. A new
         // bookmark also asks once: it has an id nobody knows.
         if !new.ids().all(|id| known.contains(id)) {
-            offered = self.live.gallery().await;
+            offered = self.live.gallery();
         }
         let before: HashSet<&str> = current
             .blocks()
@@ -252,7 +252,7 @@ async fn desk(
     let signed_in = app.signed_in(&headers);
     let mut shown = (*desk).clone();
     if signed_in && query.as_deref() == Some("gallery") {
-        shown.hidden.extend(app.live.gallery().await);
+        shown.hidden.extend(app.live.gallery());
     }
     let mut value = public(&shown);
     value["revision"] = json!(revision);

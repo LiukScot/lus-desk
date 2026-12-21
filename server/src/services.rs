@@ -546,25 +546,6 @@ impl Services {
         host::read(self.host_file().as_deref(), now()).ok()
     }
 
-    /// The number and name of each site on a status page of Uptime Kuma.
-    pub async fn kuma_sites(&self, url: &Url, page: &str) -> Result<Vec<(u64, String)>, Problem> {
-        let answer = fetch(
-            self.http
-                .get(address(url, &format!("/api/status-page/{page}"))),
-        )
-        .await?;
-        let groups = at(&answer, "/publicGroupList")?
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        Ok(groups
-            .iter()
-            .filter_map(|group| group["monitorList"].as_array())
-            .flatten()
-            .filter_map(|site| Some((site["id"].as_u64()?, site["name"].as_str()?.to_string())))
-            .collect())
-    }
-
     /// The content of the host reader's file, when it is there.
     fn host_file(&self) -> Option<String> {
         let path = (self.key)("LUS_DESK_HOST").unwrap_or_else(|| host::FILE.into());

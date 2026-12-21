@@ -11,7 +11,7 @@ use serde::Serialize;
 use tokio::sync::{broadcast, watch, Notify};
 use tokio::time::sleep;
 
-use crate::desk::{Block, Desk, Widget};
+use crate::desk::{Block, Desk};
 use crate::docker::{self, ContainerState};
 use crate::gallery;
 use crate::history::{self, Glances, History, Sample};
@@ -104,9 +104,8 @@ impl Live {
     }
 
     /// The widgets the server found that the desk has not: the host reader's
-    /// parts, Glances' sensors and interfaces, the sites of each Kuma page.
-    /// Asks Kuma, so only the edit mode calls it.
-    pub async fn gallery(&self) -> Vec<Block> {
+    /// parts, Glances' sensors and interfaces.
+    pub fn gallery(&self) -> Vec<Block> {
         let desk = self.desk();
         let mut found = self
             .services
@@ -116,26 +115,6 @@ impl Live {
         found.extend(gallery::glances(
             self.history.lock().expect("history").names(),
         ));
-        let pages: Vec<_> = desk
-            .blocks()
-            .filter_map(|block| match &block.widget {
-                Some(Widget::UptimeKuma {
-                    url,
-                    status_page,
-                    monitor: None,
-                }) => Some((url.clone(), status_page.clone())),
-                _ => None,
-            })
-            .collect();
-        for (url, page) in pages {
-            match self.services.kuma_sites(&url, &page).await {
-                Ok(sites) => found.extend(gallery::kuma(&desk, &url, &page, &sites)),
-                Err(problem) => tracing::debug!(
-                    ?problem,
-                    "[developer] The sites of a Kuma page could not be read"
-                ),
-            }
-        }
         let mut all = self.found.lock().expect("found");
         for block in found {
             match all.iter_mut().find(|known| known.id == block.id) {
@@ -287,7 +266,7 @@ impl Live {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use axum::{response::IntoResponse, routing::get, Json, Router};
+    use axum::{routing::get, Json, Router};
     use serde_json::{json, Value};
     use tokio::time::timeout;
 
@@ -344,64 +323,6 @@ mod tests {
             http,
             Some(docker.into()),
         )
-    }
-
-    #[tokio::test]
-    async fn offers_each_site_of_a_kuma_page_and_remembers_it_when_kuma_stops() {
-        let asked = Arc::new(AtomicUsize::new(0));
-        let counted = asked.clone();
-        // The shape of Uptime Kuma 2's answer, with other names.
-        let page = json!({"config": {"slug": "casa", "title": "Casa"}, "incidents": [],
-            "publicGroupList": [
-                {"id": 1, "name": "Rete", "weight": 1, "monitorList": [
-                    {"id": 3, "name": "Modem", "sendUrl": 0, "type": "http"}]},
-                {"id": 2, "name": "Vuoto", "weight": 2, "monitorList": []}],
-            "maintenanceList": []});
-        let answer = move || async move {
-            match counted.fetch_add(1, Ordering::SeqCst) {
-                0 => Json(page.clone()).into_response(),
-                _ => axum::http::StatusCode::BAD_GATEWAY.into_response(),
-            }
-        };
-        let routes = Router::new().route("/api/status-page/casa", get(answer));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("port");
-        let address = listener.local_addr().expect("address");
-        tokio::spawn(async move { axum::serve(listener, routes).await });
-        let area = json!({"x": 0, "y": 0, "w": 4, "h": 2});
-        let kuma = |id: &str, url: String| {
-            json!({"id": id, "name": id, "desktop": area, "phone": area,
-            "widget": {"type": "uptime-kuma", "url": url, "status_page": "casa"}})
-        };
-        let blocks = [
-            kuma("kuma", format!("http://{address}/")),
-            // A Kuma that does not answer leaves out only its own sites.
-            kuma("other", "http://127.0.0.1:1/".into()),
-        ];
-        let desk = json!({"version": 2, "pages": [{"id": "p", "name": "P", "groups": [
-            {"id": "g", "name": "G", "desktop": area, "phone": area, "blocks": blocks}
-        ]}]});
-        let desk = Desk::parse(&desk.to_string()).expect("desk");
-        let http = reqwest::Client::new();
-        let live = Live::new(
-            desk.clone(),
-            Services::new(http.clone(), |_| None),
-            http,
-            None,
-        );
-
-        let ids = |blocks: Vec<Block>| {
-            blocks
-                .into_iter()
-                .map(|b| (b.id, b.name))
-                .collect::<Vec<_>>()
-        };
-        let modem = vec![("kuma-casa-3".to_string(), "Modem".to_string())];
-        assert_eq!(ids(live.gallery().await), modem);
-        assert_eq!(ids(live.gallery().await), modem, "Kuma stopped answering");
-        assert_eq!(ids(live.offered(&desk)), modem);
-        assert_eq!(asked.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]
