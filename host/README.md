@@ -38,6 +38,14 @@ Then mount the folder in the container, in `docker-compose.yml`:
 
 A `nextcloud` block also shows its last backup, from the same file.
 
+Logos that fit, in `icon` (dark theme) and `icon_light`, from
+[Dashboard Icons](https://dashboardicons.com) and [selfh.st](https://selfh.st/icons):
+`borgmatic-light.svg` and `borgmatic.svg`, `cockpit-light.svg` and `cockpit.svg`,
+`tailscale-light.svg` and `tailscale.svg`, `png/fail2ban.png`, and selfh.st's
+`clamav.svg`. RAID has no logo of its own: a disk such as
+`https://api.iconify.design/lucide/hard-drive.svg?color=%23ffffff` works, with
+`%23000000` for the light theme.
+
 A figure turns red with a warning sign when a backup failed or is older than
 26 hours, when an array is degraded or `raid-check` failed or is older than 8
 days, when the ClamAV signatures are older than 2 days, or when the
