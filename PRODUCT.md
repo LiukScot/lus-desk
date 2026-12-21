@@ -250,6 +250,11 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 - The Nextcloud backup is read from the AIO backup list, not from the
   `nextcloud-aio-borgbackup` container: that container is removed after each run.
 - fail2ban and ClamAV are two widgets, not one block about security.
+- The image is published on GitHub, as one-dl's: `ghcr.io/liukscot/lus-desk:main`
+  after each merge, `pr-<number>` for each pull request. The CI checks that it
+  starts and answers. The server uses `main`, and Arcane installs it once it is
+  24 hours old. Building it on a computer and copying it by hand was discarded:
+  every update needed that computer.
 - The modem and the access point show their state from Uptime Kuma, not from a
   ping of Lu's Desk.
 - Cloudflare and RAID widgets exist even if the server has no tunnel and no
@@ -271,6 +276,6 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 ## Open decisions
 
 - The screens still to build: three mockups each before building them.
-- How the image is published and when it replaces Homepage on the server.
+- When it replaces Homepage on the server.
 - The logos come from jsdelivr.net, as in Homepage: without internet the first two
   letters show. They could be kept on the server.
