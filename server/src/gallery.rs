@@ -173,41 +173,6 @@ pub fn glances<'a>(series: impl Iterator<Item = &'a str>) -> Vec<Block> {
     found
 }
 
-/// One block for each site of the status page the desk already reads. A site
-/// takes the logo of the desk's block whose name starts its own, as Pi-hole for
-/// Pi-hole DNS; the others take Uptime Kuma's.
-pub fn kuma(desk: &Desk, url: &Url, page: &str, sites: &[(u64, String)]) -> Vec<Block> {
-    let logos: Vec<&Block> = desk
-        .blocks()
-        .chain(&desk.hidden)
-        .filter(|b| b.icon.is_some() && !b.name.is_empty())
-        .collect();
-    sites
-        .iter()
-        .map(|(id, name)| {
-            let widget = Widget::UptimeKuma {
-                url: url.clone(),
-                status_page: page.into(),
-                monitor: Some(*id),
-            };
-            let lower = name.to_lowercase();
-            let logo = logos
-                .iter()
-                .filter(|b| lower.starts_with(&b.name.to_lowercase()))
-                .max_by_key(|b| b.name.len());
-            let (icon, icon_light) = match logo {
-                Some(b) => (b.icon.clone(), b.icon_light.clone()),
-                None => (icon(&format!("{ICONS}/svg/uptime-kuma.svg")), None),
-            };
-            Block {
-                icon,
-                icon_light,
-                ..block(format!("kuma-{}-{id}", slug(page)), name, widget)
-            }
-        })
-        .collect()
-}
-
 /// What `found` adds to the desk: a widget already on it, shown or hidden, is
 /// not offered again, under its own id or another.
 pub fn offered(desk: &Desk, found: Vec<Block>) -> Vec<Block> {
@@ -309,40 +274,6 @@ mod tests {
         assert!(icon(&found[0]).contains("thermometer"));
         assert!(icon(&found[7]).contains("network"));
         assert!(found.iter().all(|b| b.icon_light.is_some()));
-    }
-
-    #[test]
-    fn a_site_takes_the_logo_of_the_block_it_is_about() {
-        let area = serde_json::json!({"x": 0, "y": 0, "w": 1, "h": 1});
-        let logo = |name: &str| format!("https://logos.example/{name}.svg");
-        let text = serde_json::json!({"version": 2, "pages": [{"id": "p", "name": "P", "groups": [{
-        "id": "g", "name": "G", "desktop": area, "phone": area, "blocks": [
-            {"id": "pi", "name": "Pi", "desktop": area, "phone": area, "icon": logo("pi")},
-            {"id": "pihole", "name": "Pi-hole", "desktop": area, "phone": area, "icon": logo("pihole")},
-            {"id": "modem", "name": "Vodafone Station", "desktop": area, "phone": area},
-        ]}]}]});
-        let desk = Desk::parse(&text.to_string()).expect("desk");
-        let url = Url::parse("http://kuma:3001/").expect("url");
-        let sites = [
-            (3, "Pi-hole DNS".to_string()),
-            (4, "Vodafone Station".to_string()),
-        ];
-        let found = kuma(&desk, &url, "home", &sites);
-        assert_eq!(ids(&found), ["kuma-home-3", "kuma-home-4"]);
-        assert_eq!(found[0].name, "Pi-hole DNS");
-        let icon = |b: &Block| {
-            b.icon
-                .as_ref()
-                .map(Url::as_str)
-                .unwrap_or_default()
-                .to_string()
-        };
-        // The longest name that starts it, not "Pi".
-        assert_eq!(icon(&found[0]), logo("pihole"));
-        // A block without a logo gives none: Kuma's.
-        assert!(icon(&found[1]).ends_with("uptime-kuma.svg"));
-        let widget = serde_json::to_value(&found[0].widget).expect("json");
-        assert_eq!(widget["monitor"], 3);
     }
 
     #[test]

@@ -153,18 +153,16 @@ The accent colours only selected or emphasised elements, never a surface.
   a removed group or page, go to the widgets, whole: widget, figures, logo
   and size. The list also holds every widget the server finds by itself and the
   desk has not: each part of the host reader's file, each sensor and network
-  interface Glances gave in the last hour, and each site of an Uptime Kuma page
-  the desk already shows. Sensors are named by what they measure (CPU, GPU,
+  interface Glances gave in the last hour. Sensors are named by what they measure (CPU, GPU,
   NVMe, Wi-Fi, Ethernet 1 and 2) when their driver is known, and show a
-  thermometer; interfaces show a network icon; a Kuma site takes the logo of the
-  desk's block whose name starts its own, or Uptime Kuma's. The backup widget is
+  thermometer; interfaces show a network icon. The backup widget is
   called borgmatic. "Widgets (n)" in the bottom bar lists them in a sheet;
   Add asks for a group of the page in front when it has more than one, and the
   block takes the first free place there with its size. The server keeps the
   removed blocks in the `hidden` list of `desk.json` and reads no service for
-  them. It looks for the widgets only when the edit mode opens, since it asks
-  Kuma, and remembers each one until it restarts, so a widget that Glances or
-  Kuma stop giving for a while can still be added from an open page. Only one put
+  them. It looks for the widgets only when the edit mode opens, and
+  remembers each one until it restarts, so a widget that Glances stops giving
+  for a while can still be added from an open page. Only one put
   on a page is saved; one removed again stays among the hidden blocks. A block added is read at once. The bottom bar
   holds the saving state, "Widgets (n)", "PC view"
   or "Mobile view", and Done as a check icon; on a phone the saving state is an
