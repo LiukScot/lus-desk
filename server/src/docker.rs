@@ -17,26 +17,59 @@ pub enum ContainerState {
     Unknown,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Container {
+pub struct Container {
+    #[serde(default)]
+    pub id: String,
     names: Vec<String>,
+    /// Such as `ghcr.io/immich-app/immich-server:release`.
+    #[serde(default)]
+    pub image: String,
     state: String,
     /// Such as `Up 3 days (healthy)`.
     status: String,
+    #[serde(default)]
+    network_settings: NetworkSettings,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct NetworkSettings {
+    #[serde(default)]
+    networks: HashMap<String, serde_json::Value>,
+}
+
+impl Container {
+    pub fn name(&self) -> &str {
+        self.names
+            .first()
+            .map_or("", |name| name.trim_start_matches('/'))
+    }
+
+    /// The Docker networks it is on, by name; `host` when it uses the host's.
+    pub fn networks(&self) -> impl Iterator<Item = &str> {
+        self.network_settings.networks.keys().map(String::as_str)
+    }
 }
 
 pub type States = HashMap<String, ContainerState>;
 
-pub async fn read(http: &reqwest::Client, address: &str) -> reqwest::Result<States> {
+pub async fn read(http: &reqwest::Client, address: &str) -> reqwest::Result<Vec<Container>> {
     let url = format!("{}/containers/json?all=true", address.trim_end_matches('/'));
-    let answer = http.get(url).send().await?.error_for_status()?;
-    Ok(states(answer.json().await?))
+    // The proxy closes a connection idle for 10 s, as long as a round: a kept
+    // one may close just as it is used again.
+    let answer = http
+        .get(url)
+        .header(reqwest::header::CONNECTION, "close")
+        .send()
+        .await?;
+    answer.error_for_status()?.json().await
 }
 
-fn states(containers: Vec<Container>) -> States {
+pub fn states(containers: &[Container]) -> States {
     containers
-        .into_iter()
+        .iter()
         .flat_map(|container| {
             let state = match container.state.as_str() {
                 "running" if container.status.contains("(unhealthy)") => ContainerState::Unhealthy,
@@ -47,7 +80,7 @@ fn states(containers: Vec<Container>) -> States {
                 "restarting" => ContainerState::Starting,
                 _ => ContainerState::Stopped,
             };
-            let names = container.names.into_iter();
+            let names = container.names.iter();
             names.map(move |name| (name.trim_start_matches('/').to_string(), state))
         })
         .collect()
@@ -67,7 +100,8 @@ mod tests {
             {"Names":["/e"],"State":"running","Status":"Up 1 hour"},
             {"Names":["/f"],"State":"restarting","Status":"Restarting (1)"}
         ]"#;
-        let states = states(serde_json::from_str(list).expect("containers"));
+        let containers: Vec<Container> = serde_json::from_str(list).expect("containers");
+        let states = states(&containers);
         assert_eq!(states["a"], ContainerState::Running);
         assert_eq!(states["b"], ContainerState::Unhealthy);
         assert_eq!(states["c"], ContainerState::Starting);

@@ -1,6 +1,18 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { saveDesk, type Block, type Desk, type Group, type SaveProblem } from '../../lib/api';
+  import {
+    connect,
+    getConnection,
+    saveDesk,
+    SignedOut,
+    type Block,
+    type Connect,
+    type Connection,
+    type Desk,
+    type Group,
+    type SaveProblem,
+    type Service
+  } from '../../lib/api';
   import { bar } from '../../lib/bar';
   import { t } from '../../lib/i18n';
   import {
@@ -24,6 +36,7 @@
   import Canvas from './Canvas.svelte';
   import Hidden from './Hidden.svelte';
   import NameForm from './NameForm.svelte';
+  import ServiceForm, { type Values } from './ServiceForm.svelte';
 
   interface Props {
     desk: Desk;
@@ -36,7 +49,9 @@
 
   type Open =
     | { form: 'block' | 'group' | 'new-block'; id: string; beside?: DOMRect }
-    | { form: 'page' | 'new-page' | 'new-group' | 'discard' | 'hidden' };
+    | { form: 'page' | 'new-page' | 'new-group' | 'discard' | 'hidden' }
+    | { form: 'service'; service: Service; group: string }
+    | { form: 'connection'; block: Block; connection: Connection; beside?: DOMRect };
 
   // The dragging library moves the elements itself. The pages are plain data
   // it writes to, and the canvas is drawn again only when `drawn` grows.
@@ -44,6 +59,9 @@
   const pages = structuredClone(desk.pages);
   /* svelte-ignore state_referenced_locally */
   const hidden = structuredClone(desk.hidden);
+  /** The services the desk has none of. */
+  /* svelte-ignore state_referenced_locally */
+  const services = $state(desk.services ?? []);
   const snapshot = () => JSON.stringify({ pages: sorted(pages), hidden });
   /** What the server has. */
   // svelte-ignore state_referenced_locally
@@ -194,6 +212,50 @@
     current = pages[0]?.id;
   }
 
+  /** Sends a service's settings once the saves in flight are done, since they
+   * change the revision. Answers the problem to show in its form. */
+  async function linked(body: Omit<Connect, 'revision'>): Promise<Block | string> {
+    while (saving) await saving;
+    const answer = await connect({ revision, ...body });
+    if (typeof answer === 'object' && 'revision' in answer) {
+      revision = answer.revision;
+      return answer.block;
+    }
+    if (answer === 'signed-out') asking = true;
+    if (answer === 'conflict') problem = answer;
+    return typeof answer === 'object' ? t('save-failed', answer.detail) : t(answer === 'failed' ? 'server-failed' : answer);
+  }
+
+  async function addService(service: Service, to: string, values: Values) {
+    const block = await linked({ id: idFor(service.name), kind: service.kind, ...values });
+    if (typeof block === 'string') return block;
+    services.splice(services.indexOf(service), 1);
+    hidden.push(block);
+    putBack(block, page!.groups.find(({ id }) => id === to)!);
+  }
+
+  async function changeService(block: Block, kind: string, values: Values) {
+    const changed = await linked({ id: block.id, kind, ...values });
+    if (typeof changed === 'string') return changed;
+    open = undefined;
+  }
+
+  /** Bookmarks and the widgets with nothing private have no such form. */
+  const connected = (block: Block) =>
+    block.widget && !['temperature', 'network', 'host', 'json'].includes(block.widget.type);
+
+  /** Answers the problem to show in the block's form. */
+  async function openConnection(block: Block, beside?: DOMRect): Promise<string | undefined> {
+    try {
+      const connection = await getConnection(block.id);
+      if (!connection) return t('connection-none');
+      open = { form: 'connection', block, connection, beside };
+    } catch (error) {
+      if (error instanceof SignedOut) asking = true;
+      else return t('server-failed');
+    }
+  }
+
   async function finish() {
     // A form that is still waiting for the end of typing sends it as it closes.
     open = undefined;
@@ -293,7 +355,9 @@
       >{t(problem ? 'not-saved' : saving ? 'saving' : 'saved')}</span
     >
   </p>
-  <button class="button tonal" onclick={() => (open = { form: 'hidden' })}>{t('hidden', String(view.hidden))}</button>
+  <button class="button tonal" onclick={() => (open = { form: 'hidden' })}
+    >{t('hidden', String(view.hidden + services.length))}</button
+  >
   <button
     class="button tonal"
     onclick={() => {
@@ -324,6 +388,7 @@
     onclose={() => (open = undefined)}
     onapply={changeOf(block)}
     onremove={() => hide([block], () => removeBlock(page!, block.id))}
+    onconnection={connected(block) ? () => openConnection(block, open?.form === 'block' ? open.beside : undefined) : undefined}
   />
 {:else if open?.form === 'new-block'}
   {@const id = open.id}
@@ -361,7 +426,26 @@
 {:else if open?.form === 'new-page'}
   <NameForm title={t('new-page')} onclose={() => (open = undefined)} onapply={addPage} />
 {:else if open?.form === 'hidden'}
-  <Hidden {hidden} groups={page?.groups ?? []} onclose={() => (open = undefined)} onputback={putBack} />
+  <Hidden
+    {hidden}
+    {services}
+    groups={page?.groups ?? []}
+    onclose={() => (open = undefined)}
+    onputback={putBack}
+    onconnect={(service, group) => (open = { form: 'service', service, group: group.id })}
+  />
+{:else if open?.form === 'service'}
+  {@const { service, group } = open}
+  <ServiceForm {service} onclose={() => (open = undefined)} onsubmit={(values) => addService(service, group, values)} />
+{:else if open?.form === 'connection'}
+  {@const { block, connection, beside } = open}
+  <ServiceForm
+    service={{ ...connection, name: block.name, icon: block.icon ?? '' }}
+    saved
+    {beside}
+    onclose={() => (open = undefined)}
+    onsubmit={(values) => changeService(block, connection.kind, values)}
+  />
 {:else if open?.form === 'discard'}
   <Sheet title={t('discard-title')} onclose={() => (open = undefined)}>
     <div class="form">

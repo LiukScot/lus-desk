@@ -1,7 +1,7 @@
 //! Reads the numbers each widget shows from its service.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde::Serialize;
@@ -10,6 +10,7 @@ use url::Url;
 
 use crate::desk::{Format, KeyName, Widget};
 use crate::host;
+use crate::keys::Keys;
 
 fn now() -> u64 {
     std::time::SystemTime::now()
@@ -52,6 +53,8 @@ type Figures = Result<Vec<Figure>, Problem>;
 pub struct Services {
     http: Client,
     key: fn(&str) -> Option<String>,
+    /// The keys written in the page, read after the environment's.
+    keys: Arc<Keys>,
     /// Beszel and Pi-hole give a token at login, and Pi-hole only a few at a
     /// time, so it is used until it expires.
     tokens: Mutex<HashMap<String, String>>,
@@ -118,12 +121,18 @@ impl Services {
         Services {
             http,
             key,
+            keys: Arc::default(),
             tokens: Mutex::default(),
         }
     }
 
+    pub fn with_keys(self, keys: Arc<Keys>) -> Self {
+        Services { keys, ..self }
+    }
+
     fn key(&self, name: &KeyName) -> Result<String, Problem> {
         (self.key)(&name.0)
+            .or_else(|| self.keys.get(&name.0))
             .filter(|key| !key.is_empty())
             .ok_or_else(|| Problem::MissingKey(name.0.clone()))
     }

@@ -27,6 +27,7 @@ let server: {
   revision: string;
   pages: object[];
   hidden: object[];
+  services: object[];
   /** What the last request for the desk carried. */
   session: string | null;
   answers: Record<string, () => Response | Promise<Response>>;
@@ -74,15 +75,15 @@ const silence = () => {
 const entered = () => Response.json({ session: 's1' });
 const refuse = (status: number, body: object) => () => Response.json(body, { status });
 
-async function open(editing = 'open', pages = start()) {
-  server = { editing, session: null, revision: 'r1', pages, hidden: [], answers: { '/api/login': entered }, asked: [], read: [] };
+async function open(editing = 'open', pages = start(), services: object[] = []) {
+  server = { editing, session: null, revision: 'r1', pages, hidden: [], services, answers: { '/api/login': entered }, asked: [], read: [] };
   vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
     const session = new Headers(init?.headers).get('X-Lus-Desk-Session');
     if (path.startsWith('/api/desk') && !init?.method) {
       server.read.push(path);
-      const { editing, revision, pages, hidden } = server;
+      const { editing, revision, pages, hidden, services } = server;
       server.session = session;
-      return Response.json({ editing, revision, pages, hidden });
+      return Response.json({ editing, revision, pages, hidden, services });
     }
     server.asked.push({ path, session, body: init?.body ? JSON.parse(init.body as string) : undefined });
     const answer = server.answers[path];
@@ -288,6 +289,112 @@ it('hides a removed block and puts it back whole in the group chosen', async () 
   const [, altro] = saved().pages[0].groups;
   expect(altro.blocks).toMatchObject([{ id: 'router', link: 'http://router/' }]);
   expect(button('Widgets (0)')).toBeTruthy();
+});
+
+it('connects a service the server offers and puts it in the group', async () => {
+  const pihole = { kind: 'pi-hole', name: 'Pi-hole', icon: 'http://icons/pi-hole.svg', url: 'http://pihole/', container: 'pihole' };
+  await open('open', start(), [{ ...pihole, settings: {}, secrets: ['password'] }]);
+  await editing();
+  const widget = (body: any) => ({ revision: 'r9', block: { ...body, id: body.id, name: 'Pi-hole', container: false, desktop: area, phone: area, widget: { type: 'pi-hole' } } });
+  server.answers['/api/widget'] = () => {
+    const body = server.asked.at(-1)!.body;
+    if (!body.secrets.password) return Response.json({ detail: 'Pi-hole needs its password' }, { status: 422 });
+    return Response.json(widget({ id: body.id }));
+  };
+  await press('Widgets (1)');
+  await press('Add');
+  expect(find('.sheet').textContent).toContain('Found in Docker: pihole');
+  expect(find<HTMLInputElement>('.sheet [name=url]').value).toBe('http://pihole/');
+  enter();
+  await until(() => expect(find('.sheet [role=status].error').textContent).toContain('needs its password'));
+  type('password', 'the-password');
+  enter();
+  await until_saved((body) => expect(body.pages[0].groups[0].blocks).toMatchObject([{ id: 'router' }, { id: 'pi-hole' }]));
+  const sent = server.asked.find(({ path, body }) => path === '/api/widget' && body.secrets.password)!.body;
+  expect(sent).toEqual({ revision: 'r1', id: 'pi-hole', kind: 'pi-hole', url: 'http://pihole/', settings: {}, secrets: { password: 'the-password' } });
+  // The desk saved after it is the one the service's save made.
+  expect(saves().at(-1)!.body.revision).toBe('r9');
+  expect(button('Widgets (0)')).toBeTruthy();
+});
+
+it('changes the address of a block and keeps the key left empty', async () => {
+  const pages = start();
+  pages[0]!.groups[0]!.blocks.push({ id: 'photos', name: 'Photos', widget: { type: 'immich' }, container: false, desktop: { ...area, x: 1 }, phone: { ...area, x: 1 } } as never);
+  await open('open', pages);
+  await editing();
+  server.answers['/api/widget?id=photos'] = () =>
+    Response.json({ kind: 'beszel', url: 'http://old:2283/', settings: { system: 'server' }, secrets: ['user', 'password'] });
+  server.answers['/api/widget?id=router'] = () => new Response(null, { status: 404 });
+  server.answers['/api/widget'] = () => Response.json({ revision: 'r5', block: {} });
+  find('.edit-block').click();
+  await press('Edit Router');
+  expect(button('Address and keys')).toBeUndefined();
+  await press('Close');
+  document.querySelectorAll<HTMLElement>('.edit-block')[1]!.click();
+  await press('Edit Photos');
+  await press('Address and keys');
+  await until(() => expect(find<HTMLInputElement>('.sheet [name=url]').value).toBe('http://old:2283/'));
+  expect(find<HTMLInputElement>('.sheet [name=password]').required).toBe(false);
+  expect(find('.sheet').textContent).toContain('Name in Beszel');
+  type('url', 'https://elsewhere.example/');
+  await until(() => expect(find<HTMLInputElement>('.sheet [name=password]').required).toBe(true));
+  type('url', 'http://old:2283/beszel/');
+  await until(() => expect(find<HTMLInputElement>('.sheet [name=password]').required).toBe(false));
+  type('system', 'nas');
+  enter();
+  await until(() => expect(document.querySelector('.sheet')).toBeNull());
+  expect(server.asked.at(-1)!.body).toEqual({
+    revision: 'r1',
+    id: 'photos',
+    kind: 'beszel',
+    url: 'http://old:2283/beszel/',
+    settings: { system: 'nas' },
+    secrets: { user: '', password: '' }
+  });
+});
+
+it('says why a service was not saved and asks the password again when the session ended', async () => {
+  const pages = start();
+  pages[0]!.groups[0]!.blocks.push({ id: 'photos', name: 'Photos', widget: { type: 'immich' }, container: false, desktop: { ...area, x: 1 }, phone: { ...area, x: 1 } } as never);
+  await open('open', pages);
+  await editing();
+  const form = () => find('.sheet [role=status].error').textContent;
+  server.answers['/api/widget?id=photos'] = () => Response.json({ kind: 'immich', url: 'http://old:2283/', settings: {}, secrets: ['key'] });
+  document.querySelectorAll<HTMLElement>('.edit-block')[1]!.click();
+  await press('Edit Photos');
+  await press('Address and keys');
+  await until(() => expect(find('.sheet [name=url]')).toBeTruthy());
+  server.answers['/api/widget'] = refuse(422, { detail: 'the address starts with http:// or https://' });
+  enter();
+  await until(() => expect(form()).toBe('Not saved: the address starts with http:// or https://'));
+  server.answers['/api/widget'] = silence;
+  enter();
+  await until(() => expect(form()).toContain('did not answer'));
+  server.answers['/api/widget'] = refuse(409, {});
+  enter();
+  await until(() => expect(form()).toContain('Another device'));
+  expect(find('.edit-problem').textContent).toContain('Another device');
+  server.answers['/api/widget'] = refuse(401, {});
+  enter();
+  await until(() => expect(find('.sheet').textContent).toContain('Unlock editing'));
+});
+
+it('asks the password again when the session ended before a service form opens', async () => {
+  const pages = start();
+  pages[0]!.groups[0]!.blocks.push({ id: 'photos', name: 'Photos', widget: { type: 'immich' }, container: false, desktop: { ...area, x: 1 }, phone: { ...area, x: 1 } } as never);
+  await open('open', pages);
+  await editing();
+  document.querySelectorAll<HTMLElement>('.edit-block')[1]!.click();
+  await press('Edit Photos');
+  server.answers['/api/widget?id=photos'] = refuse(500, {});
+  await press('Address and keys');
+  await until(() => expect(find('.sheet [role=status].error').textContent).toContain('did not answer'));
+  server.answers['/api/widget?id=photos'] = refuse(404, {});
+  await press('Address and keys');
+  await until(() => expect(find('.sheet [role=status].error').textContent).toContain('no address to change'));
+  server.answers['/api/widget?id=photos'] = refuse(401, {});
+  await press('Address and keys');
+  await until(() => expect(find('.sheet').textContent).toContain('Unlock editing'));
 });
 
 it('closes a form with a press outside, not with a selection that ends there', async () => {

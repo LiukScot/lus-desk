@@ -54,7 +54,29 @@ export interface Desk {
   /** The name of the computer, once Glances has told it. */
   server: string | null;
   editing: 'off' | 'locked' | 'open';
+  /** With the gallery: the services the desk has none of. */
+  services?: Service[];
 }
+
+/** A service a widget reads, and what its form asks. */
+export interface Service {
+  kind: string;
+  name: string;
+  icon: string;
+  /** The address Lu's Desk reaches it at, when known. */
+  url?: string;
+  /** The Docker container it runs in. */
+  container?: string;
+  /** The Docker network Lu's Desk needs to reach that container. */
+  network?: string;
+  /** Plain settings and their first value. */
+  settings: Record<string, string>;
+  /** The settings that are keys: the server never gives them back. */
+  secrets: string[];
+}
+
+/** The service of a block on the desk, as its form shows it. */
+export type Connection = Pick<Service, 'kind' | 'settings' | 'secrets'> & { url: string };
 
 export type Format =
   | 'number'
@@ -157,6 +179,40 @@ export async function saveDesk(
   try {
     const response = await send('PUT', '/api/desk', { revision, pages, hidden });
     if (response.ok) return (await response.json()) as { revision: string };
+    if (response.status === 401) return 'signed-out';
+    if (response.status === 409) return 'conflict';
+    return (await response.json()) as { detail: string };
+  } catch {
+    return 'failed';
+  }
+}
+
+/** The service of the block `id`; `undefined` when this block has none to change. */
+export async function getConnection(id: string): Promise<Connection | undefined> {
+  const response = await fetch(`/api/widget?id=${encodeURIComponent(id)}`, { headers: session() });
+  if (response.status === 401) throw new SignedOut(id);
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error(`/api/widget: ${response.status}`);
+  return (await response.json()) as Connection;
+}
+
+export interface Connect {
+  revision: string;
+  /** A block on the desk, or the id of a new one. */
+  id: string;
+  kind: string;
+  url: string;
+  settings: Record<string, string>;
+  /** Empty for a key that stays as it is. */
+  secrets: Record<string, string>;
+}
+
+/** Saves a service's address, settings and keys. A new block waits among the
+ * hidden ones. */
+export async function connect(body: Connect): Promise<{ revision: string; block: Block } | SaveProblem> {
+  try {
+    const response = await send('PUT', '/api/widget', body);
+    if (response.ok) return (await response.json()) as { revision: string; block: Block };
     if (response.status === 401) return 'signed-out';
     if (response.status === 409) return 'conflict';
     return (await response.json()) as { detail: string };

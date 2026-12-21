@@ -374,7 +374,7 @@ impl Desk {
         Ok(desk)
     }
 
-    fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), String> {
         if self.version != VERSION {
             return Err(format!(
                 "it has format {}, this version reads format {VERSION}",

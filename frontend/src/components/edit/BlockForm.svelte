@@ -27,8 +27,12 @@
     /** For a block, after each change, and after each pause in the typing. */
     onapply: (change: Change) => void;
     onremove?: () => void;
+    /** Opens the form of the service's address and keys, or answers why not. */
+    onconnection?: () => Promise<string | undefined>;
   }
-  let { block, reading, group, groups, beside, onclose, onapply, onremove }: Props = $props();
+  let { block, reading, group, groups, beside, onclose, onapply, onremove, onconnection }: Props = $props();
+  /** Why the form of the address and keys did not open. */
+  let unreachable = $state<string>();
 
   // The form is made again for each block, so the first values are the right ones.
   // It keeps the block and the callback it was made with: the last typing is
@@ -201,6 +205,12 @@
       </label>
     {/if}
     {#if !block}<button class="button">{t('add')}</button>{/if}
+    {#if onconnection}
+      <button type="button" class="button tonal" onclick={async () => (unreachable = await onconnection())}
+        ><Icon name="key" />{t('connection')}</button
+      >
+      {#if unreachable}<p class="error" role="status">{unreachable}</p>{/if}
+    {/if}
     {#if onremove}
       <button type="button" class="button danger" onclick={onremove}><Icon name="trash" />{t('remove-block')}</button>
     {/if}

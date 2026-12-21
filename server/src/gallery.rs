@@ -17,7 +17,7 @@ const SIZE: Area = Area {
 };
 const ICONS: &str = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons";
 
-fn block(id: String, name: &str, widget: Widget) -> Block {
+pub fn block(id: String, name: &str, widget: Widget) -> Block {
     Block {
         id,
         name: name.into(),
