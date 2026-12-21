@@ -45,8 +45,7 @@
   let chosen = $state(group.id);
   /* svelte-ignore state_referenced_locally */
   let figures = $state(block?.figures);
-  /** A choice only when the service gives more than the usual figures. */
-  const offered = $derived(reading && 'figures' in reading && reading.figures.some(({ extra }) => extra) ? reading.figures : []);
+  const offered = $derived(reading && 'figures' in reading ? reading.figures : []);
   let wrong = $state(false);
   let wrongLogo = $state(false);
   let search = $state<'running' | 'empty'>();
@@ -181,14 +180,17 @@
     </label>
     <p id="logo-note" class={wrongLogo ? 'error' : 'hint'} role="status">{t(wrongLogo ? 'wrong-link' : 'logo-hint')}</p>
     {#if offered.length}
-      <FigureList
-        figures={offered}
-        chosen={figures}
-        onchange={(list) => {
-          figures = list;
-          now();
-        }}
-      />
+      <!-- The list orders its rows once: made again when the service gives other figures. -->
+      {#key offered.map(({ label }) => label).join()}
+        <FigureList
+          figures={offered}
+          chosen={figures}
+          onchange={(list) => {
+            figures = list;
+            now();
+          }}
+        />
+      {/key}
     {/if}
     {#if groups.length > 1}
       <label>

@@ -97,7 +97,7 @@ A block with neither `container` nor `widget` is a bookmark: its logo, centred.
 | `home-assistant` | `url`, `key`: a long-lived token                                              |
 | `next-dns`       | `url`: `https://api.nextdns.io`, `key`: an API key of the account, `profile`: the profile ID |
 | `cloudflare`     | `url`: `https://api.cloudflare.com/client/v4`, `key`: a token that reads zones and tunnels, `account`: the account ID |
-| `host`           | `part`: `backup`, `raid`, `updates`, `security` or `tailscale`. Needs the host reader, see `host/README.md` |
+| `host`           | `part`: `backup`, `raid`, `updates`, `fail2ban`, `clamav` or `tailscale`. Needs the host reader, see `host/README.md` |
 | `json`           | `url`, `fields`: for any service that answers with JSON                       |
 
 `key`, `user` and `password` are names from `.env`. For example:

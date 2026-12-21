@@ -179,8 +179,9 @@ pub enum HostPart {
     Raid,
     /// Packages and firmware.
     Updates,
-    /// fail2ban and ClamAV.
-    Security,
+    Fail2ban,
+    /// The age of the ClamAV signatures.
+    Clamav,
     Tailscale,
 }
 

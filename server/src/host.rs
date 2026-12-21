@@ -163,31 +163,26 @@ pub fn figures(facts: &Facts, part: HostPart, now: u64) -> Result<Vec<Figure>, P
                 figure("firmware", updates.firmware, Format::Number, false),
             ]
         }
-        HostPart::Security => {
-            let (ban, clam) = (facts.fail2ban.as_ref(), facts.clamav.as_ref());
-            if ban.is_none() && clam.is_none() {
-                return Err(missing());
-            }
-            let mut figures = Vec::new();
-            if let Some(ban) = ban {
-                figures.push(figure("banned", ban.banned, Format::Number, false));
-            }
-            if let Some(clam) = clam {
-                let age = now.saturating_sub(clam.signatures);
-                figures.push(figure(
-                    "signatures-age",
-                    age,
-                    Format::Seconds,
-                    age > SIGNATURES_LATE,
-                ));
-            }
-            if let Some(ban) = ban {
-                figures.push(Figure {
+        HostPart::Fail2ban => {
+            let ban = facts.fail2ban.as_ref().ok_or_else(missing)?;
+            vec![
+                figure("banned", ban.banned, Format::Number, false),
+                // No jail means fail2ban protects nothing.
+                Figure {
                     extra: true,
                     ..figure("jails", ban.jails, Format::Number, ban.jails == 0)
-                });
-            }
-            figures
+                },
+            ]
+        }
+        HostPart::Clamav => {
+            let clam = facts.clamav.as_ref().ok_or_else(missing)?;
+            let age = now.saturating_sub(clam.signatures);
+            vec![figure(
+                "signatures-age",
+                age,
+                Format::Seconds,
+                age > SIGNATURES_LATE,
+            )]
         }
         HostPart::Tailscale => {
             let tailscale = facts.tailscale.as_ref().ok_or_else(missing)?;
@@ -256,10 +251,17 @@ mod tests {
         assert!(raid.iter().all(|f| !f.alert));
         let updates = figures(&facts, HostPart::Updates, NOW).expect("updates");
         assert_eq!(updates[0].value, 105);
-        let security = figures(&facts, HostPart::Security, NOW).expect("security");
-        let labels: Vec<_> = security.iter().map(|f| f.label.as_str()).collect();
-        assert_eq!(labels, ["banned", "signatures-age", "jails"]);
-        assert!(security[2].extra);
+        let ban = figures(&facts, HostPart::Fail2ban, NOW).expect("fail2ban");
+        assert_eq!(
+            values(&ban),
+            [
+                ("banned".into(), 3.into(), false),
+                ("jails".into(), 1.into(), false)
+            ]
+        );
+        assert!(ban[1].extra);
+        let clam = figures(&facts, HostPart::Clamav, NOW).expect("clamav");
+        assert_eq!(clam[0].label, "signatures-age");
         // A key that never expires has no figure.
         let tailscale = figures(&facts, HostPart::Tailscale, NOW).expect("tailscale");
         assert_eq!(tailscale.len(), 2);
@@ -293,9 +295,11 @@ mod tests {
             NOW + 86400
         );
         let facts = read(Some(&text), NOW).expect("facts");
-        let security = figures(&facts, HostPart::Security, NOW).expect("security");
+        // The other part of the file is missing: that block says so.
+        assert!(figures(&facts, HostPart::Fail2ban, NOW).is_err());
+        let clam = figures(&facts, HostPart::Clamav, NOW).expect("clamav");
         assert_eq!(
-            values(&security),
+            values(&clam),
             [("signatures-age".into(), (3 * 86400).into(), true)]
         );
         let tailscale = figures(&facts, HostPart::Tailscale, NOW).expect("tailscale");

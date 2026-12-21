@@ -31,7 +31,8 @@ Then mount the folder in the container, in `docker-compose.yml`:
 | `{"type": "host", "part": "backup"}`          | borgmatic: state of the last backup and its age  |
 | `{"type": "host", "part": "raid"}`            | Arrays, degraded arrays, last `raid-check`       |
 | `{"type": "host", "part": "updates"}`         | Packages and firmware waiting                    |
-| `{"type": "host", "part": "security"}`        | IPs banned by fail2ban, age of ClamAV signatures |
+| `{"type": "host", "part": "fail2ban"}`        | IPs banned now; jails, as another figure         |
+| `{"type": "host", "part": "clamav"}`          | Age of the ClamAV signatures                     |
 | `{"type": "host", "part": "tailscale"}`       | Devices online, all devices, days left on the key |
 
 A `nextcloud` block also shows its last backup, from the same file.

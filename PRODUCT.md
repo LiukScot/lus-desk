@@ -70,16 +70,16 @@ The accent colours only selected or emphasised elements, never a surface.
   page, which says nothing among other tabs.
 - **Widgets**: Beszel, Arcane, Uptime Kuma, Scrutiny, Pi-hole, Speedtest Tracker,
   Immich, Nextcloud, Home Assistant, NextDNS, Cloudflare, a generic JSON one,
-  temperatures, network, and five about the computer itself.
+  temperatures, network, and six about the computer itself.
 - **One site of Uptime Kuma**: with `monitor`, the number in the address of a
   site in Kuma, the block shows that site's state, ping and uptime of the last
   24 hours instead of the counts of the whole page. It is for the devices that
   have no service to read, such as the modem and the access point.
 - **The computer itself**: the host reader (`host/`) runs as root every 10
   minutes and writes a file that the container reads, mounted read-only. It gives
-  five widgets: the borgmatic backup (state and age), the RAID arrays (how many,
+  six widgets: the borgmatic backup (state and age), the RAID arrays (how many,
   how many degraded, the weekly `raid-check`), the packages and firmware
-  waiting, fail2ban and the ClamAV signatures, Tailscale (devices online, all,
+  waiting, fail2ban (IPs banned, jails), the age of the ClamAV signatures, Tailscale (devices online, all,
   days left on the key). A Nextcloud block adds the state and age of the Nextcloud
   AIO backup, from the backup list of AIO, when the file has it. Without the file
   the host blocks say how to install the reader, and the Nextcloud block shows
@@ -107,14 +107,13 @@ The accent colours only selected or emphasised elements, never a surface.
   has room for. When some do not fit, dots in its top right corner show how
   many pages there are; a click shows the next one, and that browser remembers
   it. A larger block needs fewer pages.
-- **Figures**: Beszel, Arcane, Uptime Kuma, Pi-hole, Immich and Nextcloud give
-  more figures than they show at first. In edit mode their form lists them all
-  with their current values: each one is shown or hidden with its box, and
-  dragged by its handle, or moved with the arrow keys, to change the order. A
-  block shows at least one. Without a choice the first ones show, as before.
-  Speedtest, Scrutiny, Home Assistant and the host widgets have no others,
-  except the fail2ban jails; the JSON widget shows
-  the fields it is given.
+- **Figures**: in edit mode the form of every service widget lists all its
+  figures with their current values: each one is shown or hidden with its box,
+  and dragged by its handle, or moved with the arrow keys, to change the order.
+  A block shows at least one. Without a choice the first ones show. Some services
+  give figures that are hidden until chosen, such as the fail2ban jails. The list
+  appears once the service has answered, and is made again when the service
+  starts or stops giving a figure.
 - **Sensor names**: `Tctl` (AMD processors) shows as CPU and `Composite` (NVMe
   drives) as SSD. The others show the name Glances gives. `desk.json` keeps the
   names of Glances.
@@ -230,8 +229,9 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 
 - Every change is saved at once; Save, Cancel and the previous versions are gone
   ([ADR 0005](adr/0005-every-change-saved-at-once.md)).
-- The figures of a service widget are chosen and ordered in its form, only when
-  the service gives more than the first ones. The figures that do not fit are on
+- The figures of a service widget are chosen and ordered in its form. Offering
+  the choice only when the service gave more than the first ones was changed on
+  2026-12-21: hiding or moving a figure is wanted on every block. The figures that do not fit are on
   pages, shown by dots in the block's top right corner, which take no line.
 - On a computer, the phone layout in edit mode is as wide as an iPhone 15.
 - Removing a block hides it: every block stays available to be put back, as in
@@ -248,6 +248,7 @@ Left out: more than one account, access from the internet, a phone app, alerts.
   container root on the host.
 - The Nextcloud backup is read from the AIO backup list, not from the
   `nextcloud-aio-borgbackup` container: that container is removed after each run.
+- fail2ban and ClamAV are two widgets, not one block about security.
 - The modem and the access point show their state from Uptime Kuma, not from a
   ping of Lu's Desk.
 - Cloudflare and RAID widgets exist even if the server has no tunnel and no

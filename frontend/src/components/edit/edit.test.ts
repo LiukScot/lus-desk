@@ -583,7 +583,7 @@ it('asks before losing a change the server did not save', async () => {
   await until(() => expect(find('.edit-bar')).toBeNull());
 });
 
-it('chooses and orders the figures of a service only when it gives more', async () => {
+it('chooses and orders the figures of every service, also one without others', async () => {
   const desk = start();
   const at = { h: 1, w: 2, x: 1, y: 0 };
   desk[0]!.groups[0]!.blocks.push({ id: 'nas', name: 'NAS', container: false, widget: { type: 'beszel' }, desktop: at, phone: at } as never);
@@ -601,9 +601,11 @@ it('chooses and orders the figures of a service only when it gives more', async 
   tell(usual);
   document.querySelectorAll<HTMLElement>('.edit-block')[1]!.click();
   await press('Edit NAS');
-  expect(find('.figure-list')).toBeNull();
-  tell([...usual, { label: 'load', value: 0.2, format: 'number', extra: true }, { label: 'uptime', value: 90000, format: 'seconds', extra: true }]);
+  // A service with no other figures can still hide or move its own.
   await until(() => expect(find('.figure-list')).toBeTruthy());
+  expect([...document.querySelectorAll<HTMLElement>('.figure-list > li')].map((row) => row.dataset.name)).toEqual(['cpu', 'memory']);
+  tell([...usual, { label: 'load', value: 0.2, format: 'number', extra: true }, { label: 'uptime', value: 90000, format: 'seconds', extra: true }]);
+  await until(() => expect(find('.figure-list > li:nth-child(4)')).toBeTruthy());
   const box = (name: string) => find<HTMLInputElement>(`.figure-list [value=${name}]`);
   const rows = () => [...document.querySelectorAll<HTMLElement>('.figure-list > li')].map((row) => row.dataset.name);
   const figures = () => saved().pages[0].groups[0].blocks[1].figures;
