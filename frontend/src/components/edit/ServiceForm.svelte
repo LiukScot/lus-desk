@@ -99,7 +99,7 @@
       </label>
     {/each}
     {#if service.secrets.length}<p class="hint">{t('secret-hint')}</p>{/if}
-    <p class="error" role="status">{problem ? t('save-failed', problem) : ''}</p>
+    <p class="error" role="status">{problem ?? ''}</p>
     <button class="button" disabled={sending}>{t(saved ? 'service-save' : 'service-add')}</button>
   </form>
 </Sheet>

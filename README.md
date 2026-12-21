@@ -4,10 +4,9 @@ The entry page of a home server: links, figures from its services, container
 states, temperatures and network traffic. One small program, no database.
 
 Arrange it from the page: press the pencil, enter the password, then drag blocks
-and groups. "Widgets" in the edit mode lists what the server finds by itself
-(temperatures, network interfaces, the parts of the [host reader](host/README.md))
-and every service a widget reads: Add asks its address and key. With
-`LUS_DESK_DOCKER`, the address of a service in a container is filled in.
+and groups. "Widgets" in the edit mode lists what the server finds by itself:
+temperatures, network interfaces and the parts of the [host reader](host/README.md). Services that need an address and a key
+are still added in `desk.json` ([PRODUCT.md](PRODUCT.md)).
 
 ## Start
 
@@ -44,7 +43,7 @@ Put them in a file named `.env`, next to `docker-compose.yml`, then run
 | ------------------ | ---------------------------------------------------------------------------------------------------- | ------- |
 | `LUS_DESK_HOSTS`   | Addresses the page is opened from, separated by commas, port included: `server.lan:8080`. `localhost` always works | none    |
 | `LUS_DESK_GLANCES` | Address of [Glances](https://nicolargo.github.io/glances/) 5, for temperatures and network           | none    |
-| `LUS_DESK_DOCKER`  | Address of a read-only Docker socket proxy, for the container states and the addresses of the services | none    |
+| `LUS_DESK_DOCKER`  | Address of a read-only Docker socket proxy, for the container states                                 | none    |
 | `LUS_DESK_PASSWORD` | Password that unlocks editing. Without it editing is off | none |
 | `LUS_DESK_USER` | User and group that own `data`, read by `docker-compose.yml` | `1000:1000` |
 | `LUS_DESK_PORT`    | Port inside the container                                                                            | `8080`  |
@@ -54,8 +53,7 @@ Put them in a file named `.env`, next to `docker-compose.yml`, then run
 If the password contains `$`, write it between single quotes:
 `LUS_DESK_PASSWORD='casa$sole'`.
 
-Keys written in the page are kept in `data/keys.json`, readable only by the user
-Lu's Desk runs as. You can also add them to this file, with any name you like.
+Add the keys of your services to the same file, with any name you like.
 `desk.json` holds that name, never the key:
 
 ```bash

@@ -244,13 +244,15 @@
   const connected = (block: Block) =>
     block.widget && !['temperature', 'network', 'host', 'json'].includes(block.widget.type);
 
-  async function openConnection(block: Block, beside?: DOMRect) {
+  /** Answers the problem to show in the block's form. */
+  async function openConnection(block: Block, beside?: DOMRect): Promise<string | undefined> {
     try {
       const connection = await getConnection(block.id);
-      if (connection) open = { form: 'connection', block, connection, beside };
+      if (!connection) return t('connection-none');
+      open = { form: 'connection', block, connection, beside };
     } catch (error) {
-      if (!(error instanceof SignedOut)) throw error;
-      asking = true;
+      if (error instanceof SignedOut) asking = true;
+      else return t('server-failed');
     }
   }
 

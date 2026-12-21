@@ -364,6 +364,9 @@ it('says why a service was not saved and asks the password again when the sessio
   await press('Edit Photos');
   await press('Address and keys');
   await until(() => expect(find('.sheet [name=url]')).toBeTruthy());
+  server.answers['/api/widget'] = refuse(422, { detail: 'the address starts with http:// or https://' });
+  enter();
+  await until(() => expect(form()).toBe('Not saved: the address starts with http:// or https://'));
   server.answers['/api/widget'] = silence;
   enter();
   await until(() => expect(form()).toContain('did not answer'));
@@ -381,9 +384,15 @@ it('asks the password again when the session ended before a service form opens',
   pages[0]!.groups[0]!.blocks.push({ id: 'photos', name: 'Photos', widget: { type: 'immich' }, container: false, desktop: { ...area, x: 1 }, phone: { ...area, x: 1 } } as never);
   await open('open', pages);
   await editing();
-  server.answers['/api/widget?id=photos'] = refuse(401, {});
   document.querySelectorAll<HTMLElement>('.edit-block')[1]!.click();
   await press('Edit Photos');
+  server.answers['/api/widget?id=photos'] = refuse(500, {});
+  await press('Address and keys');
+  await until(() => expect(find('.sheet [role=status].error').textContent).toContain('did not answer'));
+  server.answers['/api/widget?id=photos'] = refuse(404, {});
+  await press('Address and keys');
+  await until(() => expect(find('.sheet [role=status].error').textContent).toContain('no address to change'));
+  server.answers['/api/widget?id=photos'] = refuse(401, {});
   await press('Address and keys');
   await until(() => expect(find('.sheet').textContent).toContain('Unlock editing'));
 });
