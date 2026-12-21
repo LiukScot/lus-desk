@@ -429,6 +429,7 @@ async fn connect(
     if let Err(detail) = desk.check() {
         return problem(StatusCode::UNPROCESSABLE_ENTITY, detail);
     }
+    let rekeyed = !keys.is_empty();
     let secrets = keys
         .into_iter()
         .map(|(name, secret)| (format!("{}-{name}", connect.id), secret))
@@ -450,6 +451,9 @@ async fn connect(
     hide(block, &mut shown);
     let answer = Json(json!({"revision": desk.revision(), "block": shown})).into_response();
     app.live.replace(desk);
+    if rekeyed {
+        app.live.reread(&connect.id);
+    }
     answer
 }
 
@@ -818,13 +822,17 @@ mod tests {
             StatusCode::NOT_FOUND
         );
 
-        // A new address with the key left empty keeps the key.
-        let change = json!({"revision": made["revision"], "id": "immich", "kind": "immich",
+        // A key left empty stays, but only for the same server.
+        let elsewhere = json!({"revision": made["revision"], "id": "immich", "kind": "immich",
             "url": "http://immich:2283/", "secrets": {"key": ""}});
+        let refused = send(&app, connect, PAGE, &session, &elsewhere).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let change = json!({"revision": made["revision"], "id": "immich", "kind": "immich",
+            "url": "http://secret-address/immich/", "secrets": {"key": ""}});
         let changed = body(send(&app, connect, PAGE, &session, &change).await).await;
-        assert!(!changed.to_string().contains("immich:2283"));
+        assert!(!changed.to_string().contains("secret-address"));
         let file = std::fs::read_to_string(folder.path().join("desk.json")).expect("desk");
-        assert!(file.contains("http://immich:2283/") && file.contains("SECRET_KEY"));
+        assert!(file.contains("http://secret-address/immich/") && file.contains("SECRET_KEY"));
 
         // Another kind of widget, or one nobody reads, is refused.
         let wrong = json!({"revision": changed["revision"], "id": "immich", "kind": "nextcloud",

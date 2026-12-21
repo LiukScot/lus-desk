@@ -336,7 +336,10 @@ it('changes the address of a block and keeps the key left empty', async () => {
   await until(() => expect(find<HTMLInputElement>('.sheet [name=url]').value).toBe('http://old:2283/'));
   expect(find<HTMLInputElement>('.sheet [name=password]').required).toBe(false);
   expect(find('.sheet').textContent).toContain('Name in Beszel');
-  type('url', 'http://immich:2283/');
+  type('url', 'https://elsewhere.example/');
+  await until(() => expect(find<HTMLInputElement>('.sheet [name=password]').required).toBe(true));
+  type('url', 'http://old:2283/beszel/');
+  await until(() => expect(find<HTMLInputElement>('.sheet [name=password]').required).toBe(false));
   type('system', 'nas');
   enter();
   await until(() => expect(document.querySelector('.sheet')).toBeNull());
@@ -344,7 +347,7 @@ it('changes the address of a block and keeps the key left empty', async () => {
     revision: 'r1',
     id: 'photos',
     kind: 'beszel',
-    url: 'http://immich:2283/',
+    url: 'http://old:2283/beszel/',
     settings: { system: 'nas' },
     secrets: { user: '', password: '' }
   });

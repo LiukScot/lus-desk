@@ -14,7 +14,10 @@ a temporary file and a rename, and `desk.json` holds only its name,
 `<block id>-<setting>`. A key is read from the environment first, then from
 `keys.json`. A changed key gets the block's own name, so a key of the same name
 in `.env` cannot hide it. No answer contains a key; the form of a block shows
-"Saved on the server" and keeps the key when left empty. The address of a
+"Saved on the server" and keeps the key when left empty, as long as the
+address stays on the same server (scheme, host and port): an address moved
+elsewhere needs its keys again, so a stolen session cannot send them to its own
+server. The address of a
 service reaches the browser only in that form, for the admin.
 
 With `LUS_DESK_DOCKER`, the server reads the image and the networks of each

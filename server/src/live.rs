@@ -114,6 +114,14 @@ impl Live {
         }
     }
 
+    /// Reads the block `id` again at once: its key changed, under the same name.
+    pub fn reread(&self, id: &str) {
+        self.state.send_modify(|state| {
+            state.readings.remove(id);
+        });
+        self.changed.iter().for_each(Notify::notify_one);
+    }
+
     /// The widgets the server found that the desk has not: the host reader's
     /// parts, Glances' sensors and interfaces.
     pub fn gallery(&self) -> Vec<Block> {
@@ -478,5 +486,10 @@ mod tests {
         timeout(LIMIT, visited(3))
             .await
             .expect("a new address is read before the next round");
+        let id = live.desk().pages[0].groups[0].blocks[0].id.clone();
+        live.reread(&id);
+        timeout(LIMIT, visited(4))
+            .await
+            .expect("a new key is read before the next round");
     }
 }

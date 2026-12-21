@@ -30,6 +30,13 @@
   let problem = $state<string>();
   let sending = $state(false);
 
+  function origin(address = '') {
+    // An address still being written is compared as it is.
+    return URL.canParse(address) ? new URL(address).origin : address;
+  }
+  /** The server keeps a key only for the server it was sent to. */
+  const kept = $derived(saved && origin(url.trim()) === origin(service.url));
+
   const note = $derived(
     service.url && service.container
       ? t('service-found', service.container)
@@ -85,8 +92,8 @@
           {name}
           type="password"
           autocomplete="off"
-          required={!saved}
-          placeholder={saved ? t('secret-kept') : ''}
+          required={!kept}
+          placeholder={kept ? t('secret-kept') : ''}
           bind:value={secrets[name]}
         />
       </label>

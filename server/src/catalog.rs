@@ -184,10 +184,12 @@ fn repository(image: &str) -> &str {
         Some(colon) => &image[..name_end + colon],
         None => image,
     };
-    match image.split_once('/') {
+    let image = match image.split_once('/') {
         Some((registry, rest)) if registry.contains(['.', ':']) || registry == "localhost" => rest,
         _ => image,
-    }
+    };
+    // Docker's own images, written in full.
+    image.strip_prefix("library/").unwrap_or(image)
 }
 
 /// The networks Docker gives names to: the default one does not.
@@ -280,6 +282,12 @@ pub fn widget(
     if value["type"] != kind.kind {
         return Err(format!("this block is not a {} widget", kind.name));
     }
+    // A kept key goes only where it went before, so an address cannot be
+    // changed to collect it.
+    let elsewhere = value["url"]
+        .as_str()
+        .and_then(|before| Url::parse(before).ok())
+        .is_some_and(|before| before.origin() != url.origin());
     value["url"] = json!(url);
     for (name, _) in kind.settings {
         if let Some(setting) = settings.get(*name) {
@@ -289,6 +297,8 @@ pub fn widget(
     for name in kind.secrets {
         if let Some(key) = keys.get(*name) {
             value[*name] = json!(key);
+        } else if elsewhere {
+            return Err(format!("the address changed: write the {name} again"));
         } else if value.get(*name).is_none() {
             return Err(format!("{} needs its {name}", kind.name));
         }
@@ -322,6 +332,7 @@ mod tests {
         );
         assert_eq!(repository("louislam/uptime-kuma:2"), "louislam/uptime-kuma");
         assert_eq!(repository("nextcloud"), "nextcloud");
+        assert_eq!(repository("docker.io/library/nextcloud:31"), "nextcloud");
         assert_eq!(
             repository("localhost:5000/pihole/pihole:latest"),
             "pihole/pihole"
@@ -463,5 +474,22 @@ mod tests {
         assert!(!serde_json::to_string(&shown)
             .expect("json")
             .contains("b-user"));
+    }
+
+    #[test]
+    fn a_kept_key_does_not_follow_the_address_to_another_server() {
+        let kind = find("immich").expect("kind");
+        let before: Widget = serde_json::from_value(
+            json!({"type": "immich", "url": "http://immich:2283/", "key": "IMMICH_KEY"}),
+        )
+        .expect("widget");
+        let none = HashMap::new();
+        let path = Url::parse("http://immich:2283/photos/").expect("url");
+        widget(kind, Some(&before), &path, &none, &none).expect("same server");
+        let other = Url::parse("https://collector.example/").expect("url");
+        let error = widget(kind, Some(&before), &other, &none, &none).expect_err("refused");
+        assert!(error.contains("write the key again"), "{error}");
+        let new = HashMap::from([("key".to_string(), "photos-key".to_string())]);
+        widget(kind, Some(&before), &other, &none, &new).expect("a new key goes there");
     }
 }

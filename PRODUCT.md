@@ -78,8 +78,9 @@ The accent colours only selected or emphasised elements, never a surface.
   a name of its own (`block-key`), so an older one in the environment does not
   hide it, and puts the block in the group chosen. The form of a block that
   reads a service has "Address and keys": its address and settings, and its keys
-  as "Saved on the server", kept when left empty. A changed address or key is
-  read again at once. The generic JSON widget, the temperatures, the network
+  as "Saved on the server", kept when left empty, but only while the address
+  stays on the same server: a key is never sent where it was not sent before.
+  A changed address or key is read again at once. The generic JSON widget, the temperatures, the network
   and the host reader's parts have no such form.
 - **Updates**: one connection per open page. Services are read every 30 seconds
   and containers every 10, only while somebody has the page in front. A slow
