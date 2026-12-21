@@ -43,6 +43,7 @@ Put them in a file named `.env`, next to `docker-compose.yml`, then run
 | `LUS_DESK_USER` | User and group that own `data`, read by `docker-compose.yml` | `1000:1000` |
 | `LUS_DESK_PORT`    | Port inside the container                                                                            | `8080`  |
 | `LUS_DESK_DATA`    | Folder of `desk.json` inside the container                                                           | `/data` |
+| `LUS_DESK_HOST` | File written by the host reader, inside the container | `/host/facts.json` |
 
 If the password contains `$`, write it between single quotes:
 `LUS_DESK_PASSWORD='casa$sole'`.
@@ -87,13 +88,16 @@ A block with neither `container` nor `widget` is a bookmark: its logo, centred.
 | `network`        | `interface`, `unit` (`bytes` or `bits`)                                       |
 | `beszel`         | `url`, `user`, `password`, `system`: the name shown in Beszel                 |
 | `arcane`         | `url`, `key`, `environment`: usually `"0"`                                    |
-| `uptime-kuma`    | `url`, `status_page`: the last part of its address                            |
+| `uptime-kuma`    | `url`, `status_page`: the last part of its address; `monitor`, optional: the number of one site, to show only that one |
 | `scrutiny`       | `url`                                                                         |
 | `pi-hole`        | `url`, `password`. Pi-hole 6                                                  |
 | `speedtest`      | `url`, `key`. Speedtest Tracker                                               |
 | `immich`         | `url`, `key`, created by an administrator                                     |
 | `nextcloud`      | `url`, `key`: the Server Info token                                           |
 | `home-assistant` | `url`, `key`: a long-lived token                                              |
+| `next-dns`       | `url`: `https://api.nextdns.io`, `key`: an API key of the account, `profile`: the profile ID |
+| `cloudflare`     | `url`: `https://api.cloudflare.com/client/v4`, `key`: a token that reads zones and tunnels, `account`: the account ID |
+| `host`           | `part`: `backup`, `raid`, `updates`, `fail2ban`, `clamav` or `tailscale`. Needs the host reader, see `host/README.md` |
 | `json`           | `url`, `fields`: for any service that answers with JSON                       |
 
 `key`, `user` and `password` are names from `.env`. For example:

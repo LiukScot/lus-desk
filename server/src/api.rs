@@ -299,7 +299,8 @@ fn public(desk: &Desk) -> Value {
 fn hide(block: &Block, shown: &mut Value) {
     shown["container"] = json!(block.container.is_some());
     match block.widget {
-        None | Some(Widget::Temperature { .. } | Widget::Network { .. }) => {}
+        // Their settings name nothing private.
+        None | Some(Widget::Temperature { .. } | Widget::Network { .. } | Widget::Host { .. }) => {}
         Some(_) => shown["widget"] = json!({"type": shown["widget"]["type"]}),
     }
 }

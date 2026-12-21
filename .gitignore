@@ -4,3 +4,4 @@
 /frontend/coverage/
 /data/
 .env
+__pycache__/

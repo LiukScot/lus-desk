@@ -10,6 +10,7 @@ mod bookmark;
 mod desk;
 mod docker;
 mod history;
+mod host;
 mod live;
 mod services;
 mod store;

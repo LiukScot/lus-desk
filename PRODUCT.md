@@ -69,7 +69,35 @@ The accent colours only selected or emphasised elements, never a surface.
   start. Without Glances it is "Lu's Desk". It used to be the name of the open
   page, which says nothing among other tabs.
 - **Widgets**: Beszel, Arcane, Uptime Kuma, Scrutiny, Pi-hole, Speedtest Tracker,
-  Immich, Nextcloud, Home Assistant, a generic JSON one, temperatures, network.
+  Immich, Nextcloud, Home Assistant, NextDNS, Cloudflare, a generic JSON one,
+  temperatures, network, and six about the computer itself.
+- **One site of Uptime Kuma**: with `monitor`, the number in the address of a
+  site in Kuma, the block shows that site's state, ping and uptime of the last
+  24 hours instead of the counts of the whole page. It is for the devices that
+  have no service to read, such as the modem and the access point.
+- **The computer itself**: the host reader (`host/`) runs as root every 10
+  minutes and writes a file that the container reads, mounted read-only. It gives
+  six widgets: the borgmatic backup (state and age), the RAID arrays (how many,
+  how many degraded, the weekly check: `raid-check` on Fedora, `mdcheck` on
+  Debian and Ubuntu), the packages waiting (`dnf5` or `apt`) and the firmware
+  (with fwupd), fail2ban (IPs banned, jails), the age of the ClamAV signatures, Tailscale (devices online, all,
+  days left on the key). A Nextcloud block adds the state and age of the Nextcloud
+  AIO backup, from the backup list of AIO, when the file has it. Without the file
+  the host blocks say how to install the reader, and the Nextcloud block shows
+  only what Nextcloud says. A file older than 30 minutes is reported, so a reader
+  that stopped is not mistaken for a server that is fine.
+- **Cloudflare**: the active zones of an account, the tunnels that serve and
+  the ones down or degraded. A tunnel never started is not counted as down. It
+  needs an API token that reads zones and tunnels.
+- **NextDNS**: the queries of the last 24 hours and the blocked ones, with the
+  blocked share as another figure. It needs an API key of the account.
+- **Figures to look at**: a figure turns red with a warning sign when a backup
+  failed or is older than 26 hours (Borg's limit, also used by `health-check`), when
+  a RAID array is degraded or `raid-check` failed or is older than 8 days (it
+  runs weekly), when a Cloudflare tunnel is down, when
+  the ClamAV signatures are older than 2 days, when the Tailscale key expires in
+  less than 14 days, or when a single Kuma site is down. A backup still running
+  is not marked. Nothing is sent: it is seen only on the page.
 - **Network**: bytes or bits, switched on the block and remembered by that
   browser. The chart is the same in both.
 - **Small system widgets**: temperatures and network go down to 1x1. With one row
@@ -80,13 +108,13 @@ The accent colours only selected or emphasised elements, never a surface.
   has room for. When some do not fit, dots in its top right corner show how
   many pages there are; a click shows the next one, and that browser remembers
   it. A larger block needs fewer pages.
-- **Figures**: Beszel, Arcane, Uptime Kuma, Pi-hole, Immich and Nextcloud give
-  more figures than they show at first. In edit mode their form lists them all
-  with their current values: each one is shown or hidden with its box, and
-  dragged by its handle, or moved with the arrow keys, to change the order. A
-  block shows at least one. Without a choice the first ones show, as before.
-  Speedtest, Scrutiny and Home Assistant have no others; the JSON widget shows
-  the fields it is given.
+- **Figures**: in edit mode the form of every service widget lists all its
+  figures with their current values: each one is shown or hidden with its box,
+  and dragged by its handle, or moved with the arrow keys, to change the order.
+  A block shows at least one. Without a choice the first ones show. Some services
+  give figures that are hidden until chosen, such as the fail2ban jails. The list
+  appears once the service has answered, and is made again when the service
+  starts or stops giving a figure.
 - **Sensor names**: `Tctl` (AMD processors) shows as CPU and `Composite` (NVMe
   drives) as SSD. The others show the name Glances gives. `desk.json` keeps the
   names of Glances.
@@ -202,14 +230,31 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 
 - Every change is saved at once; Save, Cancel and the previous versions are gone
   ([ADR 0005](adr/0005-every-change-saved-at-once.md)).
-- The figures of a service widget are chosen and ordered in its form, only when
-  the service gives more than the first ones. The figures that do not fit are on
+- The figures of a service widget are chosen and ordered in its form. Offering
+  the choice only when the service gave more than the first ones was changed on
+  2026-12-21: hiding or moving a figure is wanted on every block. The figures that do not fit are on
   pages, shown by dots in the block's top right corner, which take no line.
 - On a computer, the phone layout in edit mode is as wide as an iPhone 15.
 - Removing a block hides it: every block stays available to be put back, as in
   the widget gallery of iOS, and cannot be deleted from the page. The list opens
   from a button in the bottom bar. An area always shown at the bottom of the
   edit page, and the list inside the `+` of a group, were discarded.
+
+2026-12-21, by the owner:
+
+- What runs only for root on the server (backups, updates, fail2ban, ClamAV,
+  Tailscale) reaches the page through a file written by a timer on the host. A
+  small web service on the host, and giving the container access to the host's
+  tools, were discarded: the first is one more open port, the second gives the
+  container root on the host.
+- The Nextcloud backup is read from the AIO backup list, not from the
+  `nextcloud-aio-borgbackup` container: that container is removed after each run.
+- fail2ban and ClamAV are two widgets, not one block about security.
+- The modem and the access point show their state from Uptime Kuma, not from a
+  ping of Lu's Desk.
+- Cloudflare and RAID widgets exist even if the server has no tunnel and no
+  array today: a RAID is planned, and the Cloudflare account stays. There is no
+  battery widget: the server has none.
 
 ## Limits
 

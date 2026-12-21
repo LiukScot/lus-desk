@@ -320,6 +320,19 @@ main {
   font-weight: 600;
 }
 
+/* The icon says it too, for whoever does not see the color. */
+.block dd.alert {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  color: hsl(var(--destructive));
+}
+
+.block dd.alert > .icon {
+  width: 1em;
+  height: 1em;
+}
+
 /* As many whole lines as there is room for under the name, and no wider than
  * the block: the first figures are the ones that count. */
 .service dl {

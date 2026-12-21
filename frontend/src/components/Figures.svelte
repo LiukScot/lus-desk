@@ -11,6 +11,7 @@
   import type { Reading } from '../lib/api';
   import { figure, shown } from '../lib/format';
   import { label, t } from '../lib/i18n';
+  import Icon from './Icon.svelte';
   import { recall, remember } from '../lib/storage';
 
   interface Props {
@@ -69,7 +70,7 @@
     {#each items as item (item.label)}
       <div>
         <dt>{label(item.label)}</dt>
-        <dd>{figure(item)}</dd>
+        <dd class:alert={item.alert}>{#if item.alert}<Icon name="alert" />{/if}{figure(item)}</dd>
       </div>
     {/each}
   </dl>
