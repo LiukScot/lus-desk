@@ -28,6 +28,11 @@ pub struct History {
 }
 
 impl History {
+    /// `temperature:Tctl`, `received:enp2s0`...: what Glances gave in the last hour.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.series.keys().map(String::as_str)
+    }
+
     pub fn add(&mut self, sample: &Sample) {
         if self.times.len() == SAMPLES {
             self.times.pop_front();

@@ -88,6 +88,23 @@ fn figure(label: &str, value: impl Into<serde_json::Value>, format: Format, aler
     }
 }
 
+impl Facts {
+    /// The parts the reader could read, which the gallery offers.
+    pub fn parts(&self) -> Vec<HostPart> {
+        let has = [
+            (HostPart::Backup, self.borgmatic.is_some()),
+            (HostPart::Raid, self.raid.is_some()),
+            (HostPart::Updates, self.updates.is_some()),
+            (HostPart::Fail2ban, self.fail2ban.is_some()),
+            (HostPart::Clamav, self.clamav.is_some()),
+            (HostPart::Tailscale, self.tailscale.is_some()),
+        ];
+        has.into_iter()
+            .filter_map(|(part, has)| has.then_some(part))
+            .collect()
+    }
+}
+
 /// The facts in `text`, the content of the file, when it is there and recent.
 pub fn read(text: Option<&str>, now: u64) -> Result<Facts, Problem> {
     let text = text.ok_or(Problem::NoHost)?;

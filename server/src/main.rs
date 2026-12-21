@@ -9,6 +9,7 @@ mod auth;
 mod bookmark;
 mod desk;
 mod docker;
+mod gallery;
 mod history;
 mod host;
 mod live;

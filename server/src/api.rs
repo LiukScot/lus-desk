@@ -1,11 +1,12 @@
 //! The addresses the page asks, and the page itself.
 
+use std::collections::HashSet;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Instant;
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Request, State};
+use axum::extract::{RawQuery, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -66,7 +67,33 @@ impl App {
     async fn save(&self, revision: &str, new: Arrangement) -> Response {
         let store = self.store.lock().await;
         let current = self.live.desk();
-        let desk = current.arranged(new);
+        // A widget of the gallery put on a page gets its settings from it.
+        let mut offered = self.live.offered(&current);
+        let mut known: HashSet<&str> = current
+            .blocks()
+            .chain(&current.hidden)
+            .map(|b| b.id.as_str())
+            .collect();
+        known.extend(offered.iter().map(|b| b.id.as_str()));
+        // After a restart the server has not offered anything yet. A new
+        // bookmark also asks once: it has an id nobody knows.
+        if !new.ids().all(|id| known.contains(id)) {
+            offered = self.live.gallery().await;
+        }
+        let before: HashSet<&str> = current
+            .blocks()
+            .chain(&current.hidden)
+            .map(|b| b.id.as_str())
+            .collect();
+        let mut base = (*current).clone();
+        base.hidden.extend(offered);
+        let desk = base.arranged(new).map(|mut desk| {
+            // Only the gallery puts a new block straight among the hidden
+            // ones: it stays there, out of desk.json, also when the server no
+            // longer finds it.
+            desk.hidden.retain(|b| before.contains(b.id.as_str()));
+            desk
+        });
         // Also when the answer to a first request was lost and the page
         // repeats it: what it asks is already there.
         if desk
@@ -213,14 +240,26 @@ async fn page(uri: Uri) -> Response {
     (headers, file.data).into_response()
 }
 
-async fn desk(State(app): State<Arc<App>>, headers: HeaderMap) -> Json<Value> {
+/// With `?gallery`, which the edit mode asks, the widgets the server found wait
+/// among the hidden blocks. It asks Kuma, so the page shown is not kept waiting.
+async fn desk(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Json<Value> {
     let desk = app.live.desk();
-    let mut value = public(&desk);
-    value["revision"] = json!(desk.revision());
+    let revision = desk.revision();
+    let signed_in = app.signed_in(&headers);
+    let mut shown = (*desk).clone();
+    if signed_in && query.as_deref() == Some("gallery") {
+        shown.hidden.extend(app.live.gallery().await);
+    }
+    let mut value = public(&shown);
+    value["revision"] = json!(revision);
     value["server"] = json!(app.live.hostname());
     value["editing"] = json!(match () {
         () if !app.auth.enabled() => "off",
-        () if app.signed_in(&headers) => "open",
+        () if signed_in => "open",
         () => "locked",
     });
     Json(value)
@@ -349,6 +388,15 @@ mod tests {
     }
 
     fn app_in(folder: std::path::PathBuf, password: Option<String>) -> Router {
+        app_with(folder, password, |_| None)
+    }
+
+    /// `settings` stands for the environment, as `Services` reads it.
+    fn app_with(
+        folder: std::path::PathBuf,
+        password: Option<String>,
+        settings: fn(&str) -> Option<String>,
+    ) -> Router {
         let area = json!({"x": 0, "y": 0, "w": 4, "h": 1});
         let block = |id: &str, widget: Value| json!({"id": id, "name": id, "desktop": area, "phone": area, "container": "secret-name", "widget": widget});
         let text = json!({"version": 1, "pages": [{"id": "p", "name": "P", "groups": [{
@@ -359,7 +407,7 @@ mod tests {
         }]}]});
         let desk = Desk::parse(&text.to_string()).expect("desk");
         let http = reqwest::Client::new();
-        let live = Live::new(desk, Services::new(http.clone(), |_| None), http, None);
+        let live = Live::new(desk, Services::new(http.clone(), settings), http, None);
         live.start(None);
         let app = App::new(live, Auth::new(password), Store::new(folder)).expect("app");
         router(app, vec!["desk.example:8446".into()])
@@ -448,6 +496,125 @@ mod tests {
             .find(|b| b.id == "immich")
             .expect("back on the page");
         assert!(json!(immich.widget).to_string().contains("SECRET_KEY"));
+    }
+
+    /// The host reader's file of the gallery test.
+    fn gallery_host(name: &str) -> Option<String> {
+        let path = std::env::temp_dir().join("lus-desk-api-gallery.json");
+        (name == "LUS_DESK_HOST").then(|| path.to_string_lossy().into())
+    }
+
+    #[tokio::test]
+    async fn the_gallery_offers_what_the_server_found_and_saves_only_what_is_placed() {
+        let path = gallery_host("LUS_DESK_HOST").expect("path");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time")
+            .as_secs();
+        let facts = json!({"written": now, "updates": {"packages": 1, "firmware": null},
+            "tailscale": {"devices": 2, "online": 1, "key_expiry": null}});
+        std::fs::write(&path, facts.to_string()).expect("host file");
+        let folder = tempfile::tempdir().expect("folder");
+        let app = app_with(folder.path().into(), Some(PASSWORD.into()), gallery_host);
+        let session = enter(&app).await;
+        let (get, gallery) = (("GET", "/api/desk"), ("GET", "/api/desk?gallery"));
+        let saved = |folder: &std::path::Path| {
+            Desk::parse(&std::fs::read_to_string(folder.join("desk.json")).expect("file"))
+                .expect("desk")
+        };
+
+        // Only the edit mode gets it: the page shown does not wait for it.
+        let visitor = body(send(&app, gallery, "", "", &json!({})).await).await;
+        assert_eq!(visitor["hidden"], json!([]));
+        let shown = body(send(&app, get, "", &session, &json!({})).await).await;
+        assert_eq!(shown["hidden"], json!([]));
+        let mut desk = body(send(&app, gallery, "", &session, &json!({})).await).await;
+        let ids: Vec<_> = desk["hidden"]
+            .as_array()
+            .expect("hidden")
+            .iter()
+            .map(|b| b["id"].clone())
+            .collect();
+        assert_eq!(ids, [json!("host-updates"), json!("host-tailscale")]);
+        assert_eq!(
+            desk["hidden"][0]["widget"],
+            json!({"type": "host", "part": "updates"})
+        );
+        let tailscale = desk["hidden"][1].clone();
+
+        // The page puts one on a page and sends the other back as hidden.
+        let mut updates = desk["hidden"][0].clone();
+        let blocks = &mut desk["pages"][0]["groups"][0]["blocks"];
+        blocks.as_array_mut().expect("blocks").push(updates.clone());
+        desk["hidden"] = json!([tailscale.clone()]);
+        assert_eq!(
+            send(&app, SAVE, PAGE, &session, &desk).await.status(),
+            StatusCode::OK
+        );
+        let placed = saved(folder.path());
+        let block = placed.blocks().find(|b| b.id == "host-updates");
+        assert_eq!(
+            json!(block.expect("placed").widget),
+            json!({"type": "host", "part": "updates"})
+        );
+        assert!(
+            placed.hidden.is_empty(),
+            "the gallery stays out of desk.json"
+        );
+
+        // Removed again, it stays whole among the hidden blocks.
+        updates["name"] = json!("Aggiornamenti");
+        desk["revision"] = json!(placed.revision());
+        desk["pages"][0]["groups"][0]["blocks"]
+            .as_array_mut()
+            .expect("blocks")
+            .pop();
+        desk["hidden"] = json!([updates, tailscale.clone()]);
+        assert_eq!(
+            send(&app, SAVE, PAGE, &session, &desk).await.status(),
+            StatusCode::OK
+        );
+        let removed = saved(folder.path());
+        assert_eq!(removed.hidden.len(), 1);
+        assert_eq!(removed.hidden[0].name, "Aggiornamenti");
+        assert!(removed.hidden[0].widget.is_some());
+
+        // Right after a restart the page still has what it was offered.
+        let restarted =
+            |folder: &std::path::Path| app_with(folder.into(), Some(PASSWORD.into()), gallery_host);
+        let folder = tempfile::tempdir().expect("folder");
+        let app = restarted(folder.path());
+        let session = enter(&app).await;
+        let mut later = body(send(&app, get, "", "", &json!({})).await).await;
+        let blocks = &mut later["pages"][0]["groups"][0]["blocks"];
+        blocks
+            .as_array_mut()
+            .expect("blocks")
+            .push(tailscale.clone());
+        assert_eq!(
+            send(&app, SAVE, PAGE, &session, &later).await.status(),
+            StatusCode::OK
+        );
+        let block = saved(folder.path());
+        let block = block.blocks().find(|b| b.id == "host-tailscale").cloned();
+        assert_eq!(
+            json!(block.expect("placed").widget),
+            json!({"type": "host", "part": "tailscale"})
+        );
+
+        // One the server no longer finds is not saved as an empty block.
+        std::fs::remove_file(&path).expect("removed");
+        let folder = tempfile::tempdir().expect("folder");
+        let app = restarted(folder.path());
+        let session = enter(&app).await;
+        let mut later = body(send(&app, get, "", "", &json!({})).await).await;
+        later["hidden"] = json!([tailscale]);
+        later["pages"][0]["name"] = json!("Nuova");
+        assert_eq!(
+            send(&app, SAVE, PAGE, &session, &later).await.status(),
+            StatusCode::OK
+        );
+        assert!(saved(folder.path()).hidden.is_empty());
     }
 
     #[tokio::test]

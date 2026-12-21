@@ -31,6 +31,8 @@ let server: {
   session: string | null;
   answers: Record<string, () => Response | Promise<Response>>;
   asked: { path: string; body: any; session: string | null }[];
+  /** The desk reads, in order. */
+  read: string[];
 };
 let app: object;
 let source: EventTarget;
@@ -73,10 +75,11 @@ const entered = () => Response.json({ session: 's1' });
 const refuse = (status: number, body: object) => () => Response.json(body, { status });
 
 async function open(editing = 'open', pages = start()) {
-  server = { editing, session: null, revision: 'r1', pages, hidden: [], answers: { '/api/login': entered }, asked: [] };
+  server = { editing, session: null, revision: 'r1', pages, hidden: [], answers: { '/api/login': entered }, asked: [], read: [] };
   vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
     const session = new Headers(init?.headers).get('X-Lus-Desk-Session');
-    if (path === '/api/desk' && !init?.method) {
+    if (path.startsWith('/api/desk') && !init?.method) {
+      server.read.push(path);
       const { editing, revision, pages, hidden } = server;
       server.session = session;
       return Response.json({ editing, revision, pages, hidden });
@@ -252,6 +255,12 @@ it('gives a new block no id of a removed one', async () => {
   await until_saved((body) => expect(body.pages[0].groups[0].blocks).toMatchObject([{ id: 'router-2', name: 'Router' }]));
 });
 
+it('asks the widgets the server found only to edit, not to show the page', async () => {
+  await open();
+  await editing();
+  expect(server.read).toEqual(['/api/desk', '/api/desk?gallery']);
+});
+
 it('hides a removed block and puts it back whole in the group chosen', async () => {
   await open();
   await editing();
@@ -260,25 +269,25 @@ it('hides a removed block and puts it back whole in the group chosen', async () 
   await until_saved((body) => expect(body.hidden).toMatchObject([{ id: 'router', link: 'http://router/' }]));
   expect(saved().pages[0].groups[0].blocks).toEqual([]);
   // One group: it goes there at once.
-  await press('Hidden (1)');
-  await press('Put back');
+  await press('Widgets (1)');
+  await press('Add');
   await until_saved((body) => expect(body.pages[0].groups[0].blocks).toMatchObject([{ id: 'router' }]));
-  await press('Hidden (0)');
-  expect(find('.sheet').textContent).toContain('waits here');
+  await press('Widgets (0)');
+  expect(find('.sheet').textContent).toContain('wait here');
   await press('Close');
   // A block put back is the selected one.
   await press('Remove Router');
   await press('New group');
   type('name', 'Altro');
   enter();
-  await press('Hidden (1)');
-  await press('Put back');
+  await press('Widgets (1)');
+  await press('Add');
   // Two groups: it asks which one.
   await press('In Altro');
   await until_saved((body) => expect(body.hidden).toEqual([]));
   const [, altro] = saved().pages[0].groups;
   expect(altro.blocks).toMatchObject([{ id: 'router', link: 'http://router/' }]);
-  expect(button('Hidden (0)')).toBeTruthy();
+  expect(button('Widgets (0)')).toBeTruthy();
 });
 
 it('closes a form with a press outside, not with a selection that ends there', async () => {

@@ -245,6 +245,17 @@ pub struct ArrangedBlock {
     figures: Option<Vec<String>>,
 }
 
+impl Arrangement {
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        let shown = self
+            .pages
+            .iter()
+            .flat_map(|page| &page.groups)
+            .flat_map(|group| &group.blocks);
+        shown.chain(&self.hidden).map(|block| block.id.as_str())
+    }
+}
+
 impl Widget {
     /// The addresses a visitor's browser gets no copy of.
     fn url(&self) -> Option<&Url> {

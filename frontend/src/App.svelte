@@ -18,11 +18,11 @@
 
   const page = $derived(desk?.pages.find(({ id }) => `#${id}` === hash) ?? desk?.pages[0]);
 
-  async function load() {
+  async function load(gallery = false) {
     failed = false;
     loading = true;
     try {
-      desk = await getDesk();
+      desk = await getDesk(gallery);
     } catch {
       failed = !desk;
     }
@@ -34,7 +34,7 @@
 
   async function edit() {
     // The session may have ended since the page was opened.
-    await load();
+    await load(true);
     mode = desk?.editing === 'open' ? 'edit' : 'login';
   }
 
@@ -78,7 +78,7 @@
     {#if failed}
       <div class="notice" role="alert">
         <p>{t('desk-failed')}</p>
-        <button class="button" onclick={load}>{t('retry')}</button>
+        <button class="button" onclick={() => load()}>{t('retry')}</button>
       </div>
     {:else if desk && !page}
       <div class="notice"><p>{t('empty')}</p></div>
