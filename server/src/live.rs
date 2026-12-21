@@ -129,7 +129,7 @@ impl Live {
             .collect();
         for (url, page) in pages {
             match self.services.kuma_sites(&url, &page).await {
-                Ok(sites) => found.extend(gallery::kuma(&url, &page, &sites)),
+                Ok(sites) => found.extend(gallery::kuma(&desk, &url, &page, &sites)),
                 Err(problem) => tracing::debug!(
                     ?problem,
                     "[developer] The sites of a Kuma page could not be read"
