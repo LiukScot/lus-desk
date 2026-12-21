@@ -149,13 +149,20 @@ The accent colours only selected or emphasised elements, never a surface.
   narrower, only the blocks that no longer fit move.
 - **Toolbar**: a click on a block shows edit and remove. Its size changes only
   from its corner, or with Shift and the arrows.
-- **Hidden blocks**: no block is ever deleted. A removed block, and the blocks of
-  a removed group or page, go to the hidden ones, whole: widget, figures, logo
-  and size. "Hidden (n)" in the bottom bar lists them in a sheet; Put back asks
-  for a group of the page in front when it has more than one, and the block
-  takes the first free place there with its size. The server keeps them in the
-  `hidden` list of `desk.json` and reads no service for them; a block put back is
-  read at once. The bottom bar holds the saving state, "Hidden (n)", "PC view"
+- **Widgets**: no block is ever deleted. A removed block, and the blocks of
+  a removed group or page, go to the widgets, whole: widget, figures, logo
+  and size. The list also holds every widget the server finds by itself and the
+  desk has not: each part of the host reader's file, each sensor and network
+  interface Glances gave in the last hour, and each site of an Uptime Kuma page
+  the desk already shows. "Widgets (n)" in the bottom bar lists them in a sheet;
+  Add asks for a group of the page in front when it has more than one, and the
+  block takes the first free place there with its size. The server keeps the
+  removed blocks in the `hidden` list of `desk.json` and reads no service for
+  them. It looks for the widgets only when the edit mode opens, since it asks
+  Kuma, and remembers each one until it restarts, so a widget that Glances or
+  Kuma stop giving for a while can still be added from an open page. Only one put
+  on a page is saved; one removed again stays among the hidden blocks. A block added is read at once. The bottom bar
+  holds the saving state, "Widgets (n)", "PC view"
   or "Mobile view", and Done as a check icon; on a phone the saving state is an
   icon only, shown while saving or when a save failed, and the buttons keep
   their own width.
@@ -192,8 +199,8 @@ The accent colours only selected or emphasised elements, never a surface.
 
 ## To build
 
-1. Adding service, temperature and network widgets from the page, and forms for
-   their settings, with the list of the sensors and network interfaces found.
+1. Forms for the settings of the service widgets, so that the ones that need an
+   address and a key can be added from the page too.
 2. Installation in Homepage's place.
 
 Left out: more than one account, access from the internet, a phone app, alerts.
@@ -250,6 +257,10 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 - The Nextcloud backup is read from the AIO backup list, not from the
   `nextcloud-aio-borgbackup` container: that container is removed after each run.
 - fail2ban and ClamAV are two widgets, not one block about security.
+- The widget list holds every widget the server can show without settings, as
+  the widget gallery of iOS, beside the removed blocks: not only the removed
+  ones. It is computed, not saved, so `desk.json` keeps its format. A widget
+  already on the desk is not offered again, under its own id or another.
 - The image is published on GitHub, as one-dl's: `ghcr.io/liukscot/lus-desk:main`
   after each merge, `pr-<number>` for each pull request. The CI checks that it
   starts and answers. The server uses `main`, and Arcane installs it once it is

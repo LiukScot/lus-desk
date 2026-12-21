@@ -118,7 +118,8 @@ async function get<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export const getDesk = () => get<Desk>('/api/desk');
+/** With `gallery`, the widgets the server found wait among the hidden blocks. */
+export const getDesk = (gallery = false) => get<Desk>(gallery ? '/api/desk?gallery' : '/api/desk');
 export const getHistory = () => get<History>('/api/history');
 
 function send(method: string, path: string, body: object): Promise<Response> {
