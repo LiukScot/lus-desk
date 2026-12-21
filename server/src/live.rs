@@ -11,6 +11,7 @@ use serde::Serialize;
 use tokio::sync::{broadcast, watch, Notify};
 use tokio::time::sleep;
 
+use crate::catalog;
 use crate::desk::{Block, Desk};
 use crate::docker::{self, ContainerState};
 use crate::gallery;
@@ -51,6 +52,8 @@ pub struct Live {
     /// Every widget the gallery found since the start, so one that Glances or
     /// Kuma stop giving for a while can still be placed by an open page.
     found: Mutex<Vec<Block>>,
+    /// What Docker last listed, for the services the gallery offers.
+    containers: Mutex<Vec<docker::Container>>,
 }
 
 impl Live {
@@ -76,6 +79,7 @@ impl Live {
             opened: Default::default(),
             changed: Default::default(),
             found: Mutex::default(),
+            containers: Mutex::default(),
         })
     }
 
@@ -86,11 +90,18 @@ impl Live {
     pub fn replace(&self, desk: Desk) {
         // Before the pages hear of it: they ask for it at once.
         let desk = Arc::new(desk);
-        *self.desk.lock().expect("desk") = desk.clone();
+        let old = std::mem::replace(&mut *self.desk.lock().expect("desk"), desk.clone());
+        let widget = |desk: &Desk, id: &str| {
+            let block = desk.blocks().find(|block| block.id == id)?;
+            serde_json::to_value(block.widget.as_ref()?).ok()
+        };
         let mut new = false;
         self.state.send_modify(|state| {
             let ids: HashSet<&str> = desk.blocks().map(|block| block.id.as_str()).collect();
-            state.readings.retain(|id, _| ids.contains(id.as_str()));
+            // A block whose service changed address or key is read again.
+            state
+                .readings
+                .retain(|id, _| ids.contains(id.as_str()) && widget(&old, id) == widget(&desk, id));
             state.containers.retain(|id, _| ids.contains(id.as_str()));
             state.revision = desk.revision();
             new = desk
@@ -123,6 +134,14 @@ impl Live {
             }
         }
         gallery::offered(&desk, all.clone())
+    }
+
+    /// The services the desk has none of, with the address Docker gives.
+    pub fn offers(&self) -> Vec<catalog::Offer> {
+        // Docker names a container's host after the start of its id.
+        let own = std::env::var("HOSTNAME").ok();
+        let containers = self.containers.lock().expect("containers");
+        catalog::offered(&self.desk(), &containers, own.as_deref())
     }
 
     /// What the gallery found and `desk` has not, without asking anything.
@@ -202,10 +221,15 @@ impl Live {
 
     async fn read_containers(&self) {
         let Some(address) = &self.docker else { return };
-        let states = docker::read(&self.http, address).await;
-        if let Err(error) = &states {
+        let read = docker::read(&self.http, address).await;
+        if let Err(error) = &read {
             tracing::warn!(%error, "[developer] Docker did not answer: check LUS_DESK_DOCKER");
         }
+        let states = read.map(|containers| {
+            let states = docker::states(&containers);
+            *self.containers.lock().expect("containers") = containers;
+            states
+        });
         let containers = self
             .desk()
             .blocks()
@@ -444,5 +468,15 @@ mod tests {
         timeout(LIMIT, visited(2))
             .await
             .expect("read again before the next round");
+
+        let mut desk = live.desk().as_ref().clone();
+        let block = desk.pages[0].groups[0].blocks.last_mut().expect("block");
+        let mut widget = serde_json::to_value(&block.widget).expect("json");
+        widget["url"] = json!(format!("{}?again", widget["url"].as_str().expect("url")));
+        block.widget = serde_json::from_value(widget).expect("widget");
+        live.replace(desk);
+        timeout(LIMIT, visited(3))
+            .await
+            .expect("a new address is read before the next round");
     }
 }

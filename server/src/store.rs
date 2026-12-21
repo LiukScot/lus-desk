@@ -19,6 +19,11 @@ impl Store {
         self.folder.join("desk.json")
     }
 
+    /// The keys written in the page.
+    pub fn keys(&self) -> PathBuf {
+        self.folder.join("keys.json")
+    }
+
     /// The desk before the last save, to put back by hand after a mistake.
     pub fn previous(&self) -> PathBuf {
         self.folder.join("desk.previous.json")

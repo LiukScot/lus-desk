@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tracing_subscriber::EnvFilter;
@@ -7,11 +8,13 @@ use tracing_subscriber::EnvFilter;
 mod api;
 mod auth;
 mod bookmark;
+mod catalog;
 mod desk;
 mod docker;
 mod gallery;
 mod history;
 mod host;
+mod keys;
 mod live;
 mod services;
 mod store;
@@ -19,6 +22,7 @@ mod store;
 use api::App;
 use auth::Auth;
 use history::Glances;
+use keys::Keys;
 use live::Live;
 use services::Services;
 use store::Store;
@@ -52,10 +56,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let glances = env("LUS_DESK_GLANCES").map(|url| Glances::new(http.clone(), &url));
-    let services = Services::new(http.clone(), env);
+    let keys = Arc::new(Keys::load(store.keys())?);
+    let services = Services::new(http.clone(), env).with_keys(keys.clone());
     let live = Live::new(desk, services, http, env("LUS_DESK_DOCKER"));
     live.start(glances);
-    let app = App::new(live, Auth::new(env("LUS_DESK_PASSWORD")), store)?;
+    let app = App::new(live, Auth::new(env("LUS_DESK_PASSWORD")), store, keys)?;
     let app = api::router(app, hosts.filter(|host| !host.is_empty()).collect());
 
     let address = SocketAddr::from(([0, 0, 0, 0], port));

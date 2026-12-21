@@ -58,8 +58,29 @@ The accent colours only selected or emphasised elements, never a surface.
 
 - **Server** (`server/`): one program that contains the page. It checks
   `desk.json` at the start and refuses a wrong one, saying where the mistake is.
-- **Keys**: `desk.json` holds the names of the variables, never their values. The
-  browser receives neither the names nor the addresses the server calls.
+- **Keys**: `desk.json` holds the names of the keys, never their values. A key
+  comes from the environment or, when written in the page, from `keys.json`
+  beside `desk.json`, readable by its owner only; the environment wins for the
+  same name. The browser receives neither keys, names nor the addresses the
+  server calls, except the address in the form of a service, for the admin
+  ([ADR 0006](adr/0006-keys-written-from-the-page.md)).
+- **Services from the page**: "Widgets (n)" lists, after the blocks found,
+  every service a widget reads that the desk has none of, shown or hidden:
+  Immich, Nextcloud, Pi-hole, Arcane, Beszel, Uptime Kuma, Scrutiny, Speedtest
+  Tracker, Home Assistant, NextDNS and Cloudflare, each with its logo. Add opens
+  a form: address, the service's own settings (Arcane's environment, Beszel's
+  system, Kuma's status page, NextDNS's profile, Cloudflare's account) and its
+  keys. With `LUS_DESK_DOCKER`, the server knows a service by its container's
+  image; when Lu's Desk shares a Docker network with it, the address is written
+  in (`http://container:port/`), otherwise the form names the network to add to
+  Lu's Desk's compose, or says the container uses the computer's network. Saving
+  checks the session and the page's origin like any write, keeps each key under
+  a name of its own (`block-key`), so an older one in the environment does not
+  hide it, and puts the block in the group chosen. The form of a block that
+  reads a service has "Address and keys": its address and settings, and its keys
+  as "Saved on the server", kept when left empty. A changed address or key is
+  read again at once. The generic JSON widget, the temperatures, the network
+  and the host reader's parts have no such form.
 - **Updates**: one connection per open page. Services are read every 30 seconds
   and containers every 10, only while somebody has the page in front. A slow
   service does not hold back the others.
@@ -201,9 +222,7 @@ The accent colours only selected or emphasised elements, never a surface.
 
 ## To build
 
-1. Forms for the settings of the service widgets, so that the ones that need an
-   address and a key can be added from the page too.
-2. Installation in Homepage's place.
+1. Installation in Homepage's place.
 
 Left out: more than one account, access from the internet, a phone app, alerts.
 
@@ -273,6 +292,15 @@ Left out: more than one account, access from the internet, a phone app, alerts.
 - Cloudflare and RAID widgets exist even if the server has no tunnel and no
   array today: a RAID is planned, and the Cloudflare account stays. There is no
   battery widget: the server has none.
+- The widget list does not offer each site of an Uptime Kuma page: most have the
+  name of an app already on the desk and looked like duplicates. A block that
+  shows one site (`monitor`) stays.
+- Services that need an address and a key are added from the page: their keys
+  are saved by the program in `keys.json`, and the server finds their address
+  in Docker when it can
+  ([ADR 0006](adr/0006-keys-written-from-the-page.md)). The Docker socket proxy
+  stays optional in the README's compose. A service already on the desk is not
+  offered again: a second Immich is added in `desk.json`.
 
 ## Limits
 

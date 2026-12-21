@@ -1,12 +1,12 @@
 //! The addresses the page asks, and the page itself.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Instant;
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{RawQuery, Request, State};
+use axum::extract::{Query, RawQuery, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -23,7 +23,10 @@ use url::Url;
 
 use crate::auth::{Auth, Refusal};
 use crate::bookmark;
+use crate::catalog;
 use crate::desk::{Arrangement, Block, Desk, Widget};
+use crate::gallery;
+use crate::keys::Keys;
 use crate::live::Live;
 use crate::store::Store;
 
@@ -44,15 +47,22 @@ pub struct App {
     store: Mutex<Store>,
     /// For the pages of new bookmarks, which may send the visitor elsewhere.
     web: reqwest::Client,
+    keys: Arc<Keys>,
 }
 
 impl App {
-    pub fn new(live: Arc<Live>, auth: Auth, store: Store) -> reqwest::Result<Arc<Self>> {
+    pub fn new(
+        live: Arc<Live>,
+        auth: Auth,
+        store: Store,
+        keys: Arc<Keys>,
+    ) -> reqwest::Result<Arc<Self>> {
         Ok(Arc::new(App {
             live,
             auth,
             store: Mutex::new(store),
             web: reqwest::Client::builder().build()?,
+            keys,
         }))
     }
 
@@ -135,6 +145,7 @@ pub fn router(app: Arc<App>, hosts: Vec<String>) -> Router {
     let admin = Router::new()
         .route("/api/desk", put(save))
         .route("/api/bookmark", post(propose))
+        .route("/api/widget", get(settings).put(connect))
         .route_layer(middleware::from_fn_with_state(app.clone(), admin_only));
     let login = Router::new()
         .route("/api/login", post(login))
@@ -241,7 +252,8 @@ async fn page(uri: Uri) -> Response {
 }
 
 /// With `?gallery`, which the edit mode asks, the widgets the server found wait
-/// among the hidden blocks. It asks Kuma, so the page shown is not kept waiting.
+/// among the hidden blocks, and `services` lists the services the desk has none
+/// of, with what their form asks.
 async fn desk(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -251,10 +263,14 @@ async fn desk(
     let revision = desk.revision();
     let signed_in = app.signed_in(&headers);
     let mut shown = (*desk).clone();
-    if signed_in && query.as_deref() == Some("gallery") {
+    let gallery = signed_in && query.as_deref() == Some("gallery");
+    if gallery {
         shown.hidden.extend(app.live.gallery());
     }
     let mut value = public(&shown);
+    if gallery {
+        value["services"] = json!(app.live.offers());
+    }
     value["revision"] = json!(revision);
     value["server"] = json!(app.live.hostname());
     value["editing"] = json!(match () {
@@ -312,6 +328,129 @@ async fn propose(State(app): State<Arc<App>>, Json(new): Json<Bookmark>) -> Resp
         return StatusCode::UNPROCESSABLE_ENTITY.into_response();
     }
     Json(bookmark::propose(&app.web, new.link).await).into_response()
+}
+
+#[derive(Deserialize)]
+struct Asked {
+    id: String,
+}
+
+/// The address and settings of a block's service, for its form.
+async fn settings(State(app): State<Arc<App>>, Query(asked): Query<Asked>) -> Response {
+    let desk = app.live.desk();
+    let block = desk.blocks().chain(&desk.hidden).find(|b| b.id == asked.id);
+    match block.and_then(|b| catalog::current(b.widget.as_ref()?)) {
+        Some(current) => Json(current).into_response(),
+        None => problem(
+            StatusCode::NOT_FOUND,
+            "this block has no address to change here".into(),
+        ),
+    }
+}
+
+/// Longer than any key a service gives.
+const LONGEST_SECRET: usize = 4096;
+
+#[derive(Deserialize)]
+struct Connect {
+    revision: String,
+    id: String,
+    kind: String,
+    url: Url,
+    #[serde(default)]
+    settings: HashMap<String, String>,
+    /// Empty for a key that stays as it is.
+    #[serde(default)]
+    secrets: HashMap<String, String>,
+}
+
+/// Changes the address, settings and keys of a block's service, or makes a new
+/// hidden block for one, for the page to put where it wants. Answers the new
+/// revision and the block as the page sees it.
+async fn connect(
+    State(app): State<Arc<App>>,
+    connect: Result<Json<Connect>, JsonRejection>,
+) -> Response {
+    let Json(connect) = match connect {
+        Ok(connect) => connect,
+        Err(refused) => return problem(refused.status(), refused.body_text()),
+    };
+    let Some(kind) = catalog::find(&connect.kind) else {
+        return problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("no widget reads {}", connect.kind),
+        );
+    };
+    if connect
+        .secrets
+        .values()
+        .any(|secret| secret.len() > LONGEST_SECRET)
+    {
+        return problem(StatusCode::UNPROCESSABLE_ENTITY, "a key is too long".into());
+    }
+    let store = app.store.lock().await;
+    let current = app.live.desk();
+    if current.revision() != connect.revision {
+        return StatusCode::CONFLICT.into_response();
+    }
+    let mut desk = (*current).clone();
+    let existing = desk
+        .pages
+        .iter_mut()
+        .flat_map(|page| &mut page.groups)
+        .flat_map(|group| &mut group.blocks)
+        .chain(&mut desk.hidden)
+        .find(|b| b.id == connect.id);
+    // A key of its own, so one in the environment under the old name does not
+    // hide the new one.
+    let keys: HashMap<String, String> = connect
+        .secrets
+        .iter()
+        .filter(|(name, secret)| kind.secrets.contains(&name.as_str()) && !secret.trim().is_empty())
+        .map(|(name, secret)| (name.clone(), secret.trim().to_string()))
+        .collect();
+    let names = keys
+        .keys()
+        .map(|name| (name.clone(), format!("{}-{name}", connect.id)))
+        .collect();
+    let before = existing.as_ref().and_then(|b| b.widget.as_ref());
+    let widget = match catalog::widget(kind, before, &connect.url, &connect.settings, &names) {
+        Ok(widget) => widget,
+        Err(detail) => return problem(StatusCode::UNPROCESSABLE_ENTITY, detail),
+    };
+    match existing {
+        Some(block) => block.widget = Some(widget),
+        None => {
+            let mut block = gallery::block(connect.id.clone(), kind.name, widget);
+            block.icon = Url::parse(&kind.icon()).ok();
+            desk.hidden.push(block);
+        }
+    }
+    if let Err(detail) = desk.check() {
+        return problem(StatusCode::UNPROCESSABLE_ENTITY, detail);
+    }
+    let secrets = keys
+        .into_iter()
+        .map(|(name, secret)| (format!("{}-{name}", connect.id), secret))
+        .collect();
+    if let Err(detail) = app.keys.add(secrets) {
+        tracing::error!(error = %detail, "[developer] The keys were not saved");
+        return problem(StatusCode::INTERNAL_SERVER_ERROR, detail);
+    }
+    if let Err(detail) = store.write(&desk) {
+        tracing::error!(error = %detail, "[developer] The desk was not saved");
+        return problem(StatusCode::INTERNAL_SERVER_ERROR, detail);
+    }
+    let block = desk
+        .blocks()
+        .chain(&desk.hidden)
+        .find(|b| b.id == connect.id)
+        .expect("the block was just saved");
+    let mut shown = json!(block);
+    hide(block, &mut shown);
+    let answer = Json(json!({"revision": desk.revision(), "block": shown})).into_response();
+    app.live.replace(desk);
+    answer
 }
 
 /// The desk without the addresses of the services and the names of their keys.
@@ -407,9 +546,12 @@ mod tests {
         }]}]});
         let desk = Desk::parse(&text.to_string()).expect("desk");
         let http = reqwest::Client::new();
-        let live = Live::new(desk, Services::new(http.clone(), settings), http, None);
+        let store = Store::new(folder);
+        let keys = Arc::new(Keys::load(store.keys()).expect("keys"));
+        let services = Services::new(http.clone(), settings).with_keys(keys.clone());
+        let live = Live::new(desk, services, http, None);
         live.start(None);
-        let app = App::new(live, Auth::new(password), Store::new(folder)).expect("app");
+        let app = App::new(live, Auth::new(password), store, keys).expect("app");
         router(app, vec!["desk.example:8446".into()])
     }
 
@@ -615,6 +757,84 @@ mod tests {
             StatusCode::OK
         );
         assert!(saved(folder.path()).hidden.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_service_gets_its_address_and_keys_from_the_page_and_never_gives_them_back() {
+        let folder = tempfile::tempdir().expect("folder");
+        let app = app_in(folder.path().into(), Some(PASSWORD.into()));
+        let session = enter(&app).await;
+        let connect = ("PUT", "/api/widget");
+        let gallery = ("GET", "/api/desk?gallery");
+        let desk = body(send(&app, gallery, "", &session, &json!({})).await).await;
+        let services = desk["services"].as_array().expect("services");
+        // Immich is on the desk already.
+        assert!(services.iter().all(|s| s["kind"] != "immich"));
+        let kuma = services
+            .iter()
+            .find(|s| s["kind"] == "uptime-kuma")
+            .expect("kuma");
+        assert_eq!(kuma["settings"], json!({"status_page": ""}));
+
+        let new = json!({"revision": desk["revision"], "id": "photos-2", "kind": "pi-hole",
+            "url": "http://pihole/", "secrets": {"password": " the-password "}});
+        // Not from another page, nor without a session.
+        let elsewhere = send(&app, connect, "https://evil.example", &session, &new).await;
+        assert_eq!(elsewhere.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            send(&app, connect, PAGE, "", &new).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let made = send(&app, connect, PAGE, &session, &new).await;
+        assert_eq!(made.status(), StatusCode::OK);
+        let made = body(made).await;
+        assert_eq!(made["block"]["widget"], json!({"type": "pi-hole"}));
+        assert_eq!(made["block"]["name"], "Pi-hole");
+        let keys = std::fs::read_to_string(folder.path().join("keys.json")).expect("keys");
+        assert!(
+            keys.contains("\"photos-2-password\": \"the-password\""),
+            "{keys}"
+        );
+        let file = std::fs::read_to_string(folder.path().join("desk.json")).expect("desk");
+        assert!(file.contains("photos-2-password") && !file.contains("the-password"));
+
+        // The same revision again is late.
+        assert_eq!(
+            send(&app, connect, PAGE, &session, &new).await.status(),
+            StatusCode::CONFLICT
+        );
+
+        let asked = ("GET", "/api/widget?id=immich");
+        let shown = body(send(&app, asked, "", &session, &json!({})).await).await;
+        assert_eq!(
+            shown,
+            json!({"kind": "immich", "url": "http://secret-address/", "settings": {}, "secrets": ["key"]})
+        );
+        let visitor = send(&app, asked, "", "", &json!({})).await;
+        assert_eq!(visitor.status(), StatusCode::UNAUTHORIZED);
+        let net = ("GET", "/api/widget?id=net");
+        assert_eq!(
+            send(&app, net, "", &session, &json!({})).await.status(),
+            StatusCode::NOT_FOUND
+        );
+
+        // A new address with the key left empty keeps the key.
+        let change = json!({"revision": made["revision"], "id": "immich", "kind": "immich",
+            "url": "http://immich:2283/", "secrets": {"key": ""}});
+        let changed = body(send(&app, connect, PAGE, &session, &change).await).await;
+        assert!(!changed.to_string().contains("immich:2283"));
+        let file = std::fs::read_to_string(folder.path().join("desk.json")).expect("desk");
+        assert!(file.contains("http://immich:2283/") && file.contains("SECRET_KEY"));
+
+        // Another kind of widget, or one nobody reads, is refused.
+        let wrong = json!({"revision": changed["revision"], "id": "immich", "kind": "nextcloud",
+            "url": "http://immich:2283/"});
+        let refused = send(&app, connect, PAGE, &session, &wrong).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let unknown =
+            json!({"revision": changed["revision"], "id": "x", "kind": "json", "url": "http://a/"});
+        let refused = send(&app, connect, PAGE, &session, &unknown).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[tokio::test]

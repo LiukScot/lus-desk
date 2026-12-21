@@ -52,6 +52,24 @@ const english = {
   'hidden-hint': 'Every widget the server found, and every block you removed with its settings. Put one in a group of this page.',
   'hidden-empty': 'The widgets the server finds, and the blocks you remove, wait here.',
   'put-back': 'Add',
+  'service-hint': 'Write the address Lu’s Desk reaches the service at.',
+  'service-found': 'Found in Docker: {detail}. The address is filled in.',
+  'service-unreachable': 'Lu’s Desk does not reach this container. Add the network {detail} to its compose file, or write an address it reaches.',
+  'service-host': 'The container {detail} uses the computer’s network: write the computer’s address and the port.',
+  'service-address': 'Address',
+  'secret-kept': 'Saved on the server',
+  'secret-hint': 'Keys stay on the server, in keys.json: the page never shows them again.',
+  'service-add': 'Connect and add',
+  'service-save': 'Save',
+  connection: 'Address and keys',
+  'setting-key': 'API key',
+  'setting-password': 'Password',
+  'setting-user': 'User',
+  'setting-system': 'Name in Beszel',
+  'setting-environment': 'Environment',
+  'setting-status_page': 'Status page',
+  'setting-profile': 'Profile ID',
+  'setting-account': 'Account ID',
   'put-in': 'In {detail}',
   'no-group': 'This page has no group yet. Add one, then put the block in it.',
   'desk-failed': 'The page could not be loaded: the server did not answer.',
@@ -212,6 +230,24 @@ const italian: Record<Text, string> = {
   'hidden-hint': 'Ogni widget che il server ha trovato e ogni blocco tolto, con le sue impostazioni. Mettine uno in un gruppo di questa pagina.',
   'hidden-empty': 'I widget che il server trova e i blocchi che togli aspettano qui.',
   'put-back': 'Aggiungi',
+  'service-hint': 'Scrivi l’indirizzo a cui Lu’s Desk raggiunge il servizio.',
+  'service-found': 'Trovato in Docker: {detail}. L’indirizzo è già scritto.',
+  'service-unreachable': 'Lu’s Desk non raggiunge questo container. Aggiungi la rete {detail} al suo compose, oppure scrivi un indirizzo che raggiunge.',
+  'service-host': 'Il container {detail} usa la rete del computer: scrivi l’indirizzo del computer e la porta.',
+  'service-address': 'Indirizzo',
+  'secret-kept': 'Salvata sul server',
+  'secret-hint': 'Le chiavi restano sul server, in keys.json: la pagina non le mostra più.',
+  'service-add': 'Collega e aggiungi',
+  'service-save': 'Salva',
+  connection: 'Indirizzo e chiavi',
+  'setting-key': 'Chiave API',
+  'setting-password': 'Password',
+  'setting-user': 'Utente',
+  'setting-system': 'Nome in Beszel',
+  'setting-environment': 'Ambiente',
+  'setting-status_page': 'Pagina di stato',
+  'setting-profile': 'ID del profilo',
+  'setting-account': 'ID dell’account',
   'put-in': 'In {detail}',
   'no-group': 'Questa pagina non ha ancora gruppi. Aggiungine uno, poi rimetti il blocco.',
   'desk-failed': 'Non riesco a caricare la pagina: il server non risponde.',
@@ -327,6 +363,12 @@ export function t(text: Text, detail = ''): string {
 /** A label the server sent: translated when known, as written otherwise. */
 export function label(name: string): string {
   return name in texts ? texts[name as Text] : name;
+}
+
+/** The name of a setting of a service, as its form shows it. */
+export function setting(name: string): string {
+  const key = `setting-${name}`;
+  return key in texts ? texts[key as Text] : name;
 }
 
 /** The part a sensor measures, when its name is known. */
