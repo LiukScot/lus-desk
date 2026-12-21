@@ -18,6 +18,10 @@ mkdir -p data && cp examples/desk.json data/
 docker compose up -d --build
 ```
 
+To use the image published on GitHub instead of building it, replace `build: .`
+with `image: ghcr.io/liukscot/lus-desk:main` in `docker-compose.yml`, then run
+`docker compose pull && docker compose up -d`. Each merge publishes a new one.
+
 Open <http://localhost:8080>. The example shows one link and two charts. The
 charts stay empty until you connect [Glances](#settings).
 
