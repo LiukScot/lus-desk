@@ -4,8 +4,10 @@ The entry page of a home server: links, figures from its services, container
 states, temperatures and network traffic. One small program, no database.
 
 Arrange it from the page: press the pencil, enter the password, then drag blocks
-and groups. Service, temperature and network widgets are still added in
-`desk.json` ([PRODUCT.md](PRODUCT.md)).
+and groups. "Widgets" in the edit mode lists what the server finds by itself:
+temperatures, network interfaces, the parts of the [host reader](host/README.md)
+and the sites of an Uptime Kuma page. Services that need an address and a key
+are still added in `desk.json` ([PRODUCT.md](PRODUCT.md)).
 
 ## Start
 
