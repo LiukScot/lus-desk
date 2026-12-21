@@ -7,7 +7,8 @@ runs as root every 10 minutes, writes what it finds to
 read-only. The container gets no new permission.
 
 It needs Python 3 and reads, when they are there: `borgmatic.service`, the
-backup list of Nextcloud AIO, `/proc/mdstat`, `raid-check.service`, `dnf5`, `fwupdmgr`, `fail2ban-client`, `sigtool`
+backup list of Nextcloud AIO, `/proc/mdstat`, `raid-check.service` (Fedora) or
+`mdcheck_start.service` (Debian, Ubuntu), `dnf5` or `apt`, `fwupdmgr`, `fail2ban-client`, `sigtool`
 and `tailscale`. A missing tool leaves its part out of the file, and the reason
 in `journalctl -u lus-desk-host`.
 
@@ -29,8 +30,8 @@ Then mount the folder in the container, in `docker-compose.yml`:
 | `widget`                                      | Figures                                          |
 | --------------------------------------------- | ------------------------------------------------ |
 | `{"type": "host", "part": "backup"}`          | borgmatic: state of the last backup and its age  |
-| `{"type": "host", "part": "raid"}`            | Arrays, degraded arrays, last `raid-check`       |
-| `{"type": "host", "part": "updates"}`         | Packages and firmware waiting                    |
+| `{"type": "host", "part": "raid"}`            | Arrays, degraded arrays, last weekly check       |
+| `{"type": "host", "part": "updates"}`         | Packages waiting; firmware too, with fwupd       |
 | `{"type": "host", "part": "fail2ban"}`        | IPs banned now; jails, as another figure         |
 | `{"type": "host", "part": "clamav"}`          | Age of the ClamAV signatures                     |
 | `{"type": "host", "part": "tailscale"}`       | Devices online, all devices, days left on the key |

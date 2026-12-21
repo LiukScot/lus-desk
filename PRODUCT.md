@@ -78,8 +78,9 @@ The accent colours only selected or emphasised elements, never a surface.
 - **The computer itself**: the host reader (`host/`) runs as root every 10
   minutes and writes a file that the container reads, mounted read-only. It gives
   six widgets: the borgmatic backup (state and age), the RAID arrays (how many,
-  how many degraded, the weekly `raid-check`), the packages and firmware
-  waiting, fail2ban (IPs banned, jails), the age of the ClamAV signatures, Tailscale (devices online, all,
+  how many degraded, the weekly check: `raid-check` on Fedora, `mdcheck` on
+  Debian and Ubuntu), the packages waiting (`dnf5` or `apt`) and the firmware
+  (with fwupd), fail2ban (IPs banned, jails), the age of the ClamAV signatures, Tailscale (devices online, all,
   days left on the key). A Nextcloud block adds the state and age of the Nextcloud
   AIO backup, from the backup list of AIO, when the file has it. Without the file
   the host blocks say how to install the reader, and the Nextcloud block shows

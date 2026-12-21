@@ -40,6 +40,13 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runner's own Python 3, as on the servers the reader runs on.
+      - run: python3 -I -m unittest discover -s host -p "test_*.py"
+
   image:
     runs-on: ubuntu-latest
     steps:

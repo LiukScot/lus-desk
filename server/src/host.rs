@@ -56,7 +56,8 @@ struct Nextcloud {
 #[derive(Debug, Deserialize)]
 struct Updates {
     packages: u64,
-    firmware: u64,
+    /// `None` without fwupd.
+    firmware: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,10 +159,11 @@ pub fn figures(facts: &Facts, part: HostPart, now: u64) -> Result<Vec<Figure>, P
         }
         HostPart::Updates => {
             let updates = facts.updates.as_ref().ok_or_else(missing)?;
-            vec![
-                figure("packages", updates.packages, Format::Number, false),
-                figure("firmware", updates.firmware, Format::Number, false),
-            ]
+            let mut figures = vec![figure("packages", updates.packages, Format::Number, false)];
+            if let Some(firmware) = updates.firmware {
+                figures.push(figure("firmware", firmware, Format::Number, false));
+            }
+            figures
         }
         HostPart::Fail2ban => {
             let ban = facts.fail2ban.as_ref().ok_or_else(missing)?;
@@ -336,6 +338,15 @@ mod tests {
         );
         let facts = read(Some(&text), NOW).expect("facts");
         assert_eq!(figures(&facts, HostPart::Raid, NOW).expect("raid").len(), 2);
+    }
+
+    #[test]
+    fn shows_only_the_packages_without_fwupd() {
+        let text =
+            format!(r#"{{"written": {NOW}, "updates": {{"packages": 4, "firmware": null}}}}"#);
+        let facts = read(Some(&text), NOW).expect("facts");
+        let updates = figures(&facts, HostPart::Updates, NOW).expect("updates");
+        assert_eq!(values(&updates), [("packages".into(), 4.into(), false)]);
     }
 
     #[test]

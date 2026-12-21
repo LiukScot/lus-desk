@@ -9,6 +9,7 @@ Usage: lus-desk-host.py [file], by default /var/lib/lus-desk-host/facts.json.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -43,21 +44,31 @@ def unit(name: str) -> dict:
     }
 
 
+def loaded(name: str) -> bool:
+    shown = run("systemctl", "show", name, "-p", "LoadState")
+    return shown.strip() == "LoadState=loaded"
+
+
 def borgmatic() -> dict:
     return unit("borgmatic.service")
 
 
 def raid() -> dict:
-    # "md0 : active raid1 sdb1[1] sda1[0]", then "... [2/2] [UU]": "_" is a missing disk.
     with open("/proc/mdstat") as mdstat:
-        lines = mdstat.read().splitlines()
-    arrays = [line for line in lines if line.startswith("md")]
+        found = arrays(mdstat.read())
+    # Fedora has raid-check, Debian and Ubuntu mdcheck.
+    checks = [name for name in ("raid-check.service", "mdcheck_start.service") if loaded(name)]
+    return {**found, "check": unit(checks[0]) if checks else None}
+
+
+def arrays(mdstat: str) -> dict:
+    """The arrays of /proc/mdstat: "md0 : active raid1 sdb1[1] sda1[0]", then a line
+    ending in "[2/2] [UU]", where "_" is a missing disk."""
+    lines = mdstat.splitlines()
     disks = [line.rsplit("[", 1)[-1] for line in lines if line.rstrip().endswith("]") and "/" in line]
-    check = unit("raid-check.service") if os.path.exists("/usr/lib/systemd/system/raid-check.service") else None
     return {
-        "arrays": len(arrays),
+        "arrays": sum(1 for line in lines if line.startswith("md")),
         "degraded": sum(1 for state in disks if "_" in state),
-        "check": check,
     }
 
 
@@ -79,16 +90,28 @@ def nextcloud() -> dict:
 
 
 def updates() -> dict:
-    packages = run(
-        "dnf5", "repoquery", "--upgrades", "--cacheonly", "--latest-limit=1", "--qf", "%{name}\n"
-    )
-    # fwupdmgr ends with 2 when there is nothing to update.
-    found = run("fwupdmgr", "get-updates", "--json", "--no-unreported-check", fine=(0, 2))
-    devices = json.loads(found) if found.strip().startswith("{") else {}
-    return {
-        "packages": len(set(packages.split())),
-        "firmware": sum(1 for device in devices.get("Devices", []) if device.get("Releases")),
-    }
+    # Both read the lists the system already downloaded: nothing is fetched here.
+    if shutil.which("dnf5"):
+        names = run(
+            "dnf5", "repoquery", "--upgrades", "--cacheonly", "--latest-limit=1", "--qf", "%{name}\n"
+        )
+        packages = len(set(names.split()))
+    elif shutil.which("apt"):
+        packages = upgradable(run("apt", "list", "--upgradable"))
+    else:
+        raise RuntimeError("neither dnf5 nor apt is installed")
+    firmware = None
+    if shutil.which("fwupdmgr"):
+        # fwupdmgr ends with 2 when there is nothing to update.
+        found = run("fwupdmgr", "get-updates", "--json", "--no-unreported-check", fine=(0, 2))
+        devices = json.loads(found) if found.strip().startswith("{") else {}
+        firmware = sum(1 for device in devices.get("Devices", []) if device.get("Releases"))
+    return {"packages": packages, "firmware": firmware}
+
+
+def upgradable(listed: str) -> int:
+    """The packages in `apt list --upgradable`: "bash/stable 5.2-3 amd64 [upgradable from: 5.2-2]"."""
+    return sum(1 for line in listed.splitlines() if "[upgradable from:" in line)
 
 
 def fail2ban() -> dict:
@@ -140,4 +163,5 @@ def main() -> None:
     os.replace(temporary, FILE)
 
 
-main()
+if __name__ == "__main__":
+    main()
