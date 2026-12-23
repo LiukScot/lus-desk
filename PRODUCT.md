@@ -283,7 +283,7 @@ Left out: more than one account, access from the internet, a phone app, alerts.
   the widget gallery of iOS, beside the removed blocks: not only the removed
   ones. It is computed, not saved, so `desk.json` keeps its format. A widget
   already on the desk is not offered again, under its own id or another.
-- The image is published on GitHub, as one-dl's: `ghcr.io/liukscot/lus-desk:main`
+- The image is published on GitHub, as one-dl's: `ghcr.io/lu-scot/lus-desk:main`
   after each merge, `pr-<number>` for each pull request. The CI checks that it
   starts and answers. The server uses `main`, and Arcane installs it once it is
   24 hours old. Building it on a computer and copying it by hand was discarded:

@@ -7,14 +7,14 @@ How to install Lu's Desk, connect it to Glances and Docker, and write `desk.json
 You need Docker with Compose 2.24 or later.
 
 ```bash
-git clone https://github.com/LiukScot/lus-desk.git
+git clone https://github.com/lu-scot/lus-desk.git
 cd lus-desk
 mkdir -p data && cp examples/desk.json data/
 docker compose up -d --build
 ```
 
 To use the image published on GitHub instead of building it, replace `build: .`
-with `image: ghcr.io/liukscot/lus-desk:main` in `docker-compose.yml`, then run
+with `image: ghcr.io/lu-scot/lus-desk:main` in `docker-compose.yml`, then run
 `docker compose pull && docker compose up -d`. Each merge publishes a new one.
 
 Open <http://localhost:8080>. The example shows one link and two charts. The

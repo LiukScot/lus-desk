@@ -4,10 +4,10 @@
 
 # Lu's Desk
 
-[![CI](https://github.com/LiukScot/lus-desk/actions/workflows/ci.yml/badge.svg)](https://github.com/LiukScot/lus-desk/actions/workflows/ci.yml)
-[![Licence: GPL-3.0](https://img.shields.io/github/license/LiukScot/lus-desk)](LICENSE)
-[![Image](https://img.shields.io/badge/image-ghcr.io%2Fliukscot%2Flus--desk-blue?logo=docker&logoColor=white)](https://github.com/LiukScot/lus-desk/pkgs/container/lus-desk)
-[![Last commit](https://img.shields.io/github/last-commit/LiukScot/lus-desk)](https://github.com/LiukScot/lus-desk/commits/main)
+[![CI](https://github.com/lu-scot/lus-desk/actions/workflows/ci.yml/badge.svg)](https://github.com/lu-scot/lus-desk/actions/workflows/ci.yml)
+[![Licence: GPL-3.0](https://img.shields.io/github/license/lu-scot/lus-desk)](LICENSE)
+[![Image](https://img.shields.io/badge/image-ghcr.io%2Flu-scot%2Flus--desk-blue?logo=docker&logoColor=white)](https://github.com/lu-scot/lus-desk/pkgs/container/lus-desk)
+[![Last commit](https://img.shields.io/github/last-commit/lu-scot/lus-desk)](https://github.com/lu-scot/lus-desk/commits/main)
 
 The start page of your home server: your links, the figures of your services,
 the state of your containers, temperatures and network traffic. You arrange it
@@ -46,7 +46,7 @@ from the browser, on the computer and on the phone.
 You need Docker with Compose 2.24 or later.
 
 ```bash
-git clone https://github.com/LiukScot/lus-desk.git && cd lus-desk
+git clone https://github.com/lu-scot/lus-desk.git && cd lus-desk
 mkdir -p data && cp examples/desk.json data/
 echo "LUS_DESK_PASSWORD='choose-a-password'" > .env
 docker compose up -d --build
