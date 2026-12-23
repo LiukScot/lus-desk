@@ -354,7 +354,7 @@ mod tests {
             running(
                 "abc123",
                 "lus-desk",
-                "ghcr.io/liukscot/lus-desk:main",
+                "ghcr.io/lu-scot/lus-desk:main",
                 &["dashboard_default", "bridge"]
             ),
             running(
